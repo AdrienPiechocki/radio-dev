@@ -99,7 +99,9 @@ certificats par défi DNS) :
    allowed_hosts = ["radio.adrien-dev.fr"]
    ```
 
-3. Redémarrer la radio, puis lancer le relais : `docker compose -f deploy/docker-compose.yml up -d`
+3. Si le Pi a un pare-feu `ufw`, autoriser ce réseau à joindre la radio :
+   `sudo ufw allow from 172.18.0.0/16 to 172.18.0.1 port 8095 proto tcp`
+4. Redémarrer la radio, puis lancer le relais : `docker compose -f deploy/docker-compose.yml up -d`
 
 Seuls les appareils Tailscale sont acceptés.
 
