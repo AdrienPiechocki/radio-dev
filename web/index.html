@@ -86,7 +86,13 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
     border: 1px solid rgba(255,255,255,0.08);
 }
 .requests button:disabled { opacity: 0.45; cursor: default; }
-#theme {
+#live, #player { width: 100%; margin-top: 12px; }
+#live { padding: 8px; border-radius: 12px; background: #2a2a33; }
+#player { display: flex; gap: 8px; }
+#player button { border-radius: 12px; padding: 12px; }
+#listen { flex: 1; background: var(--accent); color: var(--bg-dark); font-weight: 600; }
+#discard { background: #2a2a33; }
+#theme, #subject {
     width: 100%;
     margin-top: 12px;
     padding: 10px 12px;
@@ -140,8 +146,16 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
         </div>
     </div>
 
-    <input id="theme" type="text" maxlength="150" placeholder="Thème du prochain podcast (facultatif)"
-           aria-label="Thème du prochain podcast" enterkeyhint="go">
+    <button id="live" hidden>📻 Retour au direct</button>
+    <div id="player" hidden>
+        <button id="listen"></button>
+        <button id="discard" aria-label="Supprimer ce podcast">🗑️</button>
+    </div>
+    <select id="theme" aria-label="Thème du prochain podcast">
+        <option value="">Thème au hasard</option>
+    </select>
+    <input id="subject" type="text" maxlength="150" placeholder="ou un sujet précis (facultatif)"
+           aria-label="Sujet précis du prochain podcast" enterkeyhint="go">
     <div class="requests">
         <button id="flash">📰 Flash du jour</button>
         <button data-kind="podcast">🎙️ Nouveau podcast</button>
@@ -328,7 +342,11 @@ function format(seconds) {
 function refreshButton() {
     $('play').textContent = wanted ? '⏸' : '▶';
     if (!wanted) $('label').textContent = 'En pause';
-    else if (item) $('label').textContent = `${replay ? 'Réécoute' : 'Direct'} · ${item.parts[partIndex].label}`;
+    else if (item) {
+        const mode = replay ? 'À la demande' : 'Direct';
+        $('label').textContent = `${mode} · ${item.parts[partIndex].label}`;
+    }
+    $('live').hidden = !replay;
     showProposal();
 }
 
@@ -367,8 +385,11 @@ audio.addEventListener('ended', () => {
     if (partIndex + 1 < item.parts.length) {
         partIndex++;
         playPart();
+    } else if (replay) {
+        const heard = item.type === 'podcast' ? api(`/api/podcast/heard/${item.id}`, 'POST') : Promise.resolve();
+        heard.catch(console.error).then(() => { tune(); poll(); });
     } else {
-        tune(replay ? null : item.seq);
+        tune(item.seq);
     }
 });
 
@@ -395,12 +416,12 @@ audio.addEventListener('timeupdate', () => {
 
 async function ask(kind) {
     try {
-        const theme = kind === 'podcast' ? $('theme').value.trim() : '';
-        const { result } = await api(`/api/request/${kind}`, 'POST', theme ? { theme } : null);
-        if (kind === 'podcast' && result === 'queued') $('theme').value = '';
+        const choice = kind === 'podcast' ? { theme: $('theme').value, subject: $('subject').value.trim() } : null;
+        const { result } = await api(`/api/request/${kind}`, 'POST', choice);
+        if (kind === 'podcast' && result === 'queued') $('subject').value = '';
         const messages = { offline: 'PC éteint : impossible de générer pour le moment.',
                            done_today: 'Le flash du jour existe déjà.',
-                           already_waiting: "Un podcast attend déjà de passer à l'antenne." };
+                           already_waiting: "Écoute ou supprime d'abord le podcast qui attend." };
         await poll();
         if (messages[result]) $('info').textContent = messages[result];
     } catch (e) {
@@ -421,21 +442,26 @@ async function poll() {
         status = await api('/api/status');
         const busy = kind => status.running === kind || status.queued.includes(kind);
         const flash = $('flash');
-        flash.textContent = status.flash ? '🔁 Écouter le flash du jour' : '📰 Générer le flash du jour';
+        flash.textContent = status.flash ? '▶ Écouter le flash du jour' : '📰 Générer le flash du jour';
         flash.classList.toggle('busy', busy('news'));
         const podcast = document.querySelector('[data-kind="podcast"]');
         podcast.classList.toggle('busy', busy('podcast'));
-        podcast.disabled = busy('podcast') || status.podcasts > 0;
+        const ready = status.podcast;
+        podcast.disabled = busy('podcast') || (ready !== null && !ready.heard);
+        $('player').hidden = !ready;
+        if (ready) {
+            $('listen').textContent = `${ready.heard ? '🔁 Réécouter' : '▶ Écouter'} : ${ready.title}`;
+            $('discard').hidden = ready.heard;
+        }
 
         const messages = [];
         if (blocked) messages.push(BLOCKED);
         if (!status.online) messages.push('PC éteint');
-        const subject = status.theme ? ` « ${status.theme} »` : '';
+        const subject = status.subject ? ` « ${status.subject} »` : '';
         if (status.running) {
             messages.push(`Génération en cours : ${NAMES[status.running]}${status.running === 'podcast' ? subject : ''}…`);
         }
         for (const kind of status.queued) messages.push(`${NAMES[kind]} en attente`);
-        if (status.podcasts) messages.push(status.podcasts > 1 ? `${status.podcasts} podcasts en attente` : "Un podcast attend l'antenne");
         for (const [kind, error] of Object.entries(status.errors)) messages.push(`Échec ${NAMES[kind]} : ${error}`);
         $('info').textContent = messages.join(' · ');
         showProposal();
@@ -449,24 +475,41 @@ $('volume').addEventListener('input', e => { audio.volume = e.target.value ** 2;
 audio.volume = $('volume').value ** 2;
 document.querySelectorAll('[data-propose]').forEach(b => b.addEventListener('click', () => ask(b.dataset.propose)));
 document.querySelector('[data-kind="podcast"]').addEventListener('click', () => ask('podcast'));
-$('theme').addEventListener('keydown', e => { if (e.key === 'Enter') ask('podcast'); });
+$('subject').addEventListener('keydown', e => { if (e.key === 'Enter') ask('podcast'); });
 $('dismiss').addEventListener('click', async () => { await api('/api/dismiss', 'POST'); poll(); });
 
-$('flash').addEventListener('click', async () => {
-    if (!status?.flash) return ask('news');
+// Joue un contenu en dehors de l'antenne (flash du jour ou podcast)
+async function playOnDemand(path) {
     const mine = ++ticket;
     clearTimeout(retryTimer);
     wanted = true;
     try {
-        const flash = await api('/api/flash', 'POST');
+        const content = await api(path, 'POST');
         if (mine !== ticket) return;
         replay = true;
-        await play(flash);
+        await play(content);
     } catch (e) {
         console.error(e);
         tune();
     }
+}
+
+$('flash').addEventListener('click', () => status?.flash ? playOnDemand('/api/flash') : ask('news'));
+$('listen').addEventListener('click', () => playOnDemand('/api/podcast'));
+$('live').addEventListener('click', () => { wanted = true; tune(); });
+$('discard').addEventListener('click', async () => {
+    if (!status?.podcast || !confirm('Supprimer ce podcast sans l\'écouter ?')) return;
+    if (replay && item?.id === status.podcast.id) tune();
+    await api(`/api/podcast/discard/${status.podcast.id}`, 'POST');
+    poll();
 });
+
+async function loadThemes() {
+    const themes = await api('/api/themes');
+    themes.sort((a, b) => a.localeCompare(b, 'fr'));
+    $('theme').append(...themes.map(t => new Option(t, t)));
+}
+loadThemes().catch(console.error);
 
 // Si la lecture automatique est refusée, n'importe quel premier appui la lance
 document.addEventListener('click', e => {

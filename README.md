@@ -18,10 +18,11 @@ radio-web/
 - **Faux direct :** l'antenne avance avec l'horloge. Tu arrives au milieu d'un morceau, et après une pause tu reviens au direct.
 - Rien n'est calculé ni envoyé quand personne n'écoute.
 - **Aucune génération automatique.** Toutes les heures, la page propose un flash ou un podcast ; les boutons permettent aussi d'en demander.
-- **Un flash info par jour** (météo puis actualités), diffusé à l'antenne puis réécoutable toute la journée.
-- Tu peux donner le thème du prochain podcast : il sert tel quel de titre. Sans thème, l'IA en tire un.
-- Un seul podcast à la fois : pas de nouvelle génération tant qu'un autre se prépare ou attend l'antenne.
-- Un podcast demandé passe à l'antenne à la fin du morceau. S'il n'a pas été entendu jusqu'au bout, il repassera.
+- **Un flash info par jour** (météo puis actualités), lancé par son bouton et réécoutable toute la journée.
+- L'antenne ne diffuse que de la musique : rien d'autre ne démarre sans que tu le demandes.
+- Pour le prochain podcast, tu peux choisir un thème dans la liste (l'IA trouve le sujet) ou taper un sujet précis, qui sert tel quel de titre. Sinon, le thème est tiré au hasard.
+- **Le podcast ne passe jamais tout seul :** un bouton le lance, puis on revient au direct. Il reste réécoutable jusqu'au suivant.
+- Un seul podcast à la fois : pas de nouvelle génération tant qu'un autre se prépare ou n'a pas été écouté (ou supprimé).
 
 ## Raspberry Pi pour la radio, PC pour l'IA
 

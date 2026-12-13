@@ -61,12 +61,33 @@ def create_app(station: Station) -> Flask:
             abort(404)
         return jsonify(item)
 
+    @app.get("/api/themes")
+    def themes():
+        return jsonify(station.generators.themes())
+
+    @app.post("/api/podcast")
+    def podcast():
+        item = station.play_podcast()
+        if item is None:
+            abort(404)
+        return jsonify(item)
+
+    @app.post("/api/podcast/heard/<segment_id>")
+    def podcast_heard(segment_id):
+        station.podcast_heard(segment_id)
+        return jsonify(ok=True)
+
+    @app.post("/api/podcast/discard/<segment_id>")
+    def podcast_discard(segment_id):
+        station.discard_podcast(segment_id)
+        return jsonify(ok=True)
+
     @app.post("/api/request/<kind>")
     def ask(kind):
         try:
             body = request.get_json(silent=True)
-            theme = body.get("theme", "") if isinstance(body, dict) else ""
-            return jsonify(result=station.request(kind, theme))
+            body = body if isinstance(body, dict) else {}
+            return jsonify(result=station.request(kind, body.get("subject", ""), body.get("theme", "")))
         except ValueError:
             abort(404)
 

@@ -22,7 +22,6 @@ ollama_host = ""
 
 # Programmation
 proposal_interval = 3600     # une proposition de génération par heure
-tracks_between_podcasts = 3  # morceaux entre deux podcasts en attente
 generation_timeout = 1800
 
 # Réseau : par défaut le serveur n'écoute qu'en local
