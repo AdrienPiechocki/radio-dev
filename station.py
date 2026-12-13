@@ -42,6 +42,7 @@ class Config:
     generation_timeout: int = 1800
     port: int = 8090
     allowed_hosts: tuple[str, ...] = ()
+    listen: tuple[str, ...] = ("127.0.0.1",)
 
     @classmethod
     def load(cls, path: Path) -> "Config":
@@ -57,6 +58,7 @@ class Config:
             value = Path(data[key]).expanduser()
             data[key] = value if value.is_absolute() else (base / value).resolve()
         data["allowed_hosts"] = tuple(data.get("allowed_hosts", ()))
+        data["listen"] = tuple(data.get("listen", ("127.0.0.1",)))
         return cls(**data)
 
 
@@ -410,6 +412,27 @@ class Station:
             if item is None:
                 self.state["on_air"] = None
                 return {"type": "wait"}
+            self._put_on_air(item, now - offset)
+            self._save_state()
+            return {**self.state["on_air"], "offset": offset}
+
+    def peek(self) -> dict:
+        """Ce qui passe à l'antenne, pour l'affichage d'un lecteur en pause.
+        Personne n'écoute : seule la musique avance, aucun flash ni podcast n'est lancé."""
+        with self.lock:
+            now = self.clock()
+            on_air = self.state["on_air"]
+            late = None
+            if on_air:
+                late = now - on_air["start"] - sum(p["duration"] for p in on_air["parts"])
+                if late < 0 and all(self._exists(p["audio"]) for p in on_air["parts"]):
+                    return {**on_air, "offset": now - on_air["start"]}
+            item = self._track_item()
+            if item is None:
+                return {"type": "wait"}
+            duration = item["parts"][0]["duration"]
+            # Enchaîne sur le précédent s'il vient de finir, sinon tombe au hasard dans le morceau
+            offset = late if late is not None and 0 <= late < duration else random.uniform(0, duration * 0.8)
             self._put_on_air(item, now - offset)
             self._save_state()
             return {**self.state["on_air"], "offset": offset}

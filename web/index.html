@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Radio DEV</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#1a1a20">
 <style>
 :root {
     --bg-dark: #0f0f12;
@@ -152,6 +155,7 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
 const $ = id => document.getElementById(id);
 const audio = $('audio');
 const NAMES = { news: 'flash info', podcast: 'podcast' };
+const BLOCKED = 'Lecture automatique bloquée par le navigateur : touche la page pour écouter.';
 
 let item = null;       // ce qui passe : l'antenne, ou la réécoute du flash
 let replay = false;
@@ -162,6 +166,9 @@ let ticket = 0;        // annule les demandes devenues inutiles
 let errorCount = 0;
 let retryTimer = null;
 let status = null;
+let blocked = false;   // le navigateur a refusé la lecture automatique
+let fetchedAt = 0;     // quand la position de l'antenne a été reçue
+let peeking = false;
 
 async function api(path, method = 'GET', body = null) {
     const headers = { 'X-Radio': '1' };
@@ -201,21 +208,69 @@ function retryLater() {
 // Démarre un élément à la bonne position (offset en secondes depuis son début)
 async function play(next) {
     item = next;
-    let offset = item.offset || 0;
-    partIndex = 0;
-    while (partIndex < item.parts.length - 1 && offset >= item.parts[partIndex].duration) {
-        offset -= item.parts[partIndex++].duration;
-    }
+    fetchedAt = performance.now();
+    const { index, offset } = locate(item.offset || 0);
+    partIndex = index;
     await playPart(offset);
+}
+
+// Traduit une position dans l'élément en (partie, position dans la partie)
+function locate(offset) {
+    let index = 0;
+    while (index < item.parts.length - 1 && offset >= item.parts[index].duration) {
+        offset -= item.parts[index++].duration;
+    }
+    return { index, offset };
+}
+
+function showMetadata() {
+    $('title').textContent = item.title;
+    $('artist').textContent = [item.artist, item.album].filter(Boolean).join(' · ');
+    showCover(item.cover);
+}
+
+// En pause, l'antenne continue : on suit le direct sans charger de son
+async function peek() {
+    if (peeking || wanted || replay) return;
+    peeking = true;
+    const mine = ticket;
+    try {
+        const next = await api('/api/live?listen=0', 'POST');
+        if (mine !== ticket || wanted || next.type === 'wait') return;
+        item = next;
+        fetchedAt = performance.now();
+        partIndex = locate(item.offset).index;
+        cues = [];
+        $('subtitles').textContent = '';
+        showMetadata();
+    } catch (e) {
+        console.error(e);
+    } finally {
+        peeking = false;
+    }
+}
+
+function showTime(position, duration) {
+    $('elapsed').textContent = format(position);
+    $('duration').textContent = format(duration);
+    $('fill').style.width = duration ? `${Math.min(100, (position / duration) * 100)}%` : '0';
+}
+
+function tickPaused() {
+    if (wanted || replay || !item) return;
+    const total = item.parts.reduce((sum, p) => sum + p.duration, 0);
+    const position = item.offset + (performance.now() - fetchedAt) / 1000;
+    if (position >= total) return peek();
+    const { index, offset } = locate(position);
+    partIndex = index;
+    showTime(offset, item.parts[index].duration);
 }
 
 async function playPart(offset = 0) {
     const part = item.parts[partIndex];
     cues = [];
     $('subtitles').textContent = '';
-    $('title').textContent = item.title;
-    $('artist').textContent = [item.artist, item.album].filter(Boolean).join(' · ');
-    showCover(item.cover);
+    showMetadata();
     updateMediaSession();
     refreshButton();
 
@@ -228,8 +283,10 @@ async function playPart(offset = 0) {
             await audio.play();
         } catch (e) {
             if (e.name !== 'NotAllowedError') return;
-            wanted = false;  // lecture automatique refusée : un nouvel appui relancera
+            wanted = false;  // lecture automatique refusée : le premier appui relancera
+            blocked = true;
             refreshButton();
+            $('info').textContent = BLOCKED;
         }
     }
 }
@@ -277,6 +334,7 @@ function refreshButton() {
 
 function toggle(play = !wanted) {
     wanted = play;
+    blocked = false;
     if (!wanted) {
         audio.pause();
         clearTimeout(retryTimer);
@@ -286,6 +344,7 @@ function toggle(play = !wanted) {
         tune();  // un direct ne se met pas en pause : on le reprend là où il en est
     }
     refreshButton();
+    if (!wanted) peek();
 }
 
 function updateMediaSession() {
@@ -326,10 +385,9 @@ audio.addEventListener('error', () => {
 });
 
 audio.addEventListener('timeupdate', () => {
+    if (!wanted && !replay) return;  // en pause, c'est l'horloge de l'antenne qui fait foi
     const t = audio.currentTime;
-    $('elapsed').textContent = format(t);
-    $('duration').textContent = format(audio.duration);
-    $('fill').style.width = audio.duration ? `${(t / audio.duration) * 100}%` : '0';
+    showTime(t, audio.duration);
     const cue = cues.find(c => t >= c.start && t <= c.end);
     const text = cue ? cue.text : '';
     if ($('subtitles').textContent !== text) $('subtitles').textContent = text;
@@ -370,6 +428,7 @@ async function poll() {
         podcast.disabled = busy('podcast') || status.podcasts > 0;
 
         const messages = [];
+        if (blocked) messages.push(BLOCKED);
         if (!status.online) messages.push('PC éteint');
         const subject = status.theme ? ` « ${status.theme} »` : '';
         if (status.running) {
@@ -409,8 +468,17 @@ $('flash').addEventListener('click', async () => {
     }
 });
 
+// Si la lecture automatique est refusée, n'importe quel premier appui la lance
+document.addEventListener('click', e => {
+    if (!blocked) return;
+    if (e.target === $('play')) e.stopPropagation();  // sinon le bouton la remettrait en pause
+    toggle(true);
+}, { capture: true });
+
+setInterval(tickPaused, 500);
 setInterval(poll, 5000);
 poll();
+toggle(true);  // lecture dès l'ouverture de la page
 </script>
 </body>
 </html>

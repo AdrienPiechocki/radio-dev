@@ -1,4 +1,4 @@
-"""Serveur web de la radio. N'écoute que sur 127.0.0.1 : l'accès distant passe par Tailscale."""
+"""Serveur web de la radio. Écoute en local par défaut : l'accès distant passe par Tailscale."""
 import logging
 import os
 import signal
@@ -40,8 +40,18 @@ def create_app(station: Station) -> Flask:
     def index():
         return send_from_directory(ROOT / "web", "index.html")
 
+    @app.get("/icon.svg")
+    def icon():
+        return send_from_directory(ROOT / "web", "icon.svg")
+
+    @app.get("/manifest.json")
+    def manifest():
+        return send_from_directory(ROOT / "web", "manifest.json", mimetype="application/manifest+json")
+
     @app.post("/api/live")
     def live():
+        if request.args.get("listen") == "0":
+            return jsonify(station.peek())
         return jsonify(station.live(request.args.get("after", type=int)))
 
     @app.post("/api/flash")
@@ -116,8 +126,9 @@ def main() -> None:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
-    log.info(f"Radio sur http://127.0.0.1:{config.port} ({len(library.tracks)} morceaux)")
-    serve(create_app(station), host="127.0.0.1", port=config.port, threads=8)
+    listen = " ".join(f"{address}:{config.port}" for address in config.listen)
+    log.info(f"Radio sur {listen} ({len(library.tracks)} morceaux)")
+    serve(create_app(station), listen=listen, threads=8)
 
 
 if __name__ == "__main__":

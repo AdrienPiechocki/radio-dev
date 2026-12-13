@@ -180,6 +180,28 @@ class StationTest(unittest.TestCase):
         self.assertEqual(self.generators.theme, "lang Les câbles sous-marins")
         self.assertEqual(self.station.status()["theme"], "")
 
+    def test_paused_player_follows_the_antenna_without_starting_segments(self):
+        first = self.station.live()
+        self.station.request("news")
+        self.work()
+        total = first["parts"][0]["duration"]
+        self.now += total - first["offset"] + 5
+        shown = self.station.peek()
+        self.assertEqual((shown["type"], round(shown["offset"])), ("music", 5))
+        self.assertNotEqual(shown["id"], first["id"])
+        self.now += 10
+        self.assertEqual(self.station.peek()["seq"], shown["seq"])
+        resumed = self.station.live()                       # reprise : même morceau
+        self.assertEqual((resumed["seq"], round(resumed["offset"])), (shown["seq"], 15))
+        self.assertEqual(self.listen(resumed)["type"], "news")
+
+    def test_web_app_files(self):
+        client = create_app(self.station).test_client()
+        for path in ("/manifest.json", "/icon.svg"):
+            response = client.get(path, base_url="https://localhost")
+            self.assertEqual(response.status_code, 200, path)
+            response.close()
+
     def test_pc_off(self):
         self.generators.online = False
         self.station.refresh_online()

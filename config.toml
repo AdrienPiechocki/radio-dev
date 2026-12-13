@@ -25,7 +25,8 @@ proposal_interval = 3600     # une proposition de génération par heure
 tracks_between_podcasts = 3  # morceaux entre deux podcasts en attente
 generation_timeout = 1800
 
-# Réseau : le serveur n'écoute que sur 127.0.0.1
+# Réseau : par défaut le serveur n'écoute qu'en local
+listen = ["127.0.0.1"]
 port = 8090
 # Noms d'hôte acceptés en plus de localhost et *.ts.net
 allowed_hosts = []

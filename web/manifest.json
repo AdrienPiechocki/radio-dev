@@ -1,0 +1,9 @@
+{
+  "name": "Radio DEV",
+  "short_name": "Radio",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f0f12",
+  "theme_color": "#1a1a20",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

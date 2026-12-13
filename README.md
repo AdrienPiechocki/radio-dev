@@ -85,6 +85,30 @@ tailscale serve status      # affiche l'adresse https://<machine>.<tailnet>.ts.n
 
 Ne pas utiliser `tailscale funnel`, qui rendrait la radio publique.
 
+## Adresse personnalisée à travers Traefik
+
+Pour une adresse comme `radio.adrien-dev.fr`, avec un Traefik déjà en place sur le Pi (réseau `proxy`,
+certificats par défi DNS) :
+
+1. Dans le DNS, faire pointer le nom vers l'adresse **Tailscale** du Pi (`tailscale ip -4`), sans proxy Cloudflare.
+2. Dans `config.local.toml`, ajouter la passerelle du réseau `proxy`
+   (`docker network inspect proxy --format '{{(index .IPAM.Config 0).Gateway}}'`) et le nom d'hôte :
+
+   ```toml
+   listen = ["127.0.0.1", "172.18.0.1"]
+   allowed_hosts = ["radio.adrien-dev.fr"]
+   ```
+
+3. Redémarrer la radio, puis lancer le relais : `docker compose -f deploy/docker-compose.yml up -d`
+
+Seuls les appareils Tailscale sont acceptés.
+
+## Lecture automatique
+
+La page lance la lecture à l'ouverture. Si le navigateur la bloque, un appui n'importe où la démarre. Pour
+l'autoriser une fois pour toutes : autoriser le son automatique pour ce site dans le navigateur, ou installer
+la page sur l'écran d'accueil.
+
 ## Démarrage automatique
 
 ```bash
