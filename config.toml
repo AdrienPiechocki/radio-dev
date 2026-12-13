@@ -1,0 +1,28 @@
+# Dossiers (relatifs à ce fichier, ou absolus)
+music_dir = "~/Musique"
+data_dir = "data"
+radio_generator = "../radio-generator"
+podcast_generator = "../podcast-generator"
+
+# Contenu
+lang = "fr"
+articles = 8
+feeds = [
+    "https://www.france24.com/fr/france/rss",
+    "https://www.france24.com/fr/europe/rss",
+    "https://www.france24.com/fr/rss",
+    "https://www.bfmtv.com/rss/news-24-7/",
+    "https://www.franceinfo.fr/monde.rss",
+    "https://www.franceinfo.fr/france.rss",
+]
+
+# Programmation
+news_max_age = 3600          # un flash plus vieux (en secondes) est régénéré
+tracks_between_podcasts = 3
+retry_after = 600            # délai avant de réessayer après un échec
+generation_timeout = 1800
+
+# Réseau : le serveur n'écoute que sur 127.0.0.1
+port = 8090
+# Noms d'hôte acceptés en plus de localhost et *.ts.net
+allowed_hosts = []

@@ -1,0 +1,11 @@
+[Unit]
+Description=Radio IA personnelle
+
+[Service]
+# Adapter ce chemin si le dépôt est ailleurs (%h = dossier personnel)
+ExecStart=%h/Projets/radio-web/radio-dev/run.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

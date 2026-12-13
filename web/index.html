@@ -1,982 +1,342 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Radio DEV</title>
-    <style>
-        :root {
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Radio DEV</title>
+<style>
+:root {
     --bg-dark: #0f0f12;
     --card-bg: #1a1a20;
     --accent: #bb86fc;
     --secondary: #03dac6;
-    --text-main: #ffffff;
     --text-dim: #a0a0a0;
 }
-
 * { box-sizing: border-box; margin: 0; padding: 0; }
-
 body {
     font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-    background: var(--bg-dark);
-    background-image: radial-gradient(circle at 20% 30%, #251a3a 0%, var(--bg-dark) 70%);
-    color: var(--text-main);
+    background: radial-gradient(circle at 20% 30%, #251a3a 0%, var(--bg-dark) 70%) fixed var(--bg-dark);
+    color: #fff;
     display: flex;
     align-items: center;
     justify-content: center;
     min-height: 100vh;
-    min-height: -webkit-fill-available;
-    padding: 20px;
+    padding: 16px;
 }
-
-.player-card {
+main {
     background: var(--card-bg);
-    padding: 40px;
-    border-radius: 24px;
-    width: 100%;
-    max-width: 420px;
-    text-align: center;
-    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
     border: 1px solid rgba(255,255,255,0.05);
+    border-radius: 24px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    padding: 28px;
+    width: 100%;
+    max-width: 460px;
+    text-align: center;
 }
-
-.header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 30px;
-}
-
-h1 {
-    font-size: 0.9rem;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    color: var(--text-dim);
-}
-
-#metadata {
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+h1 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: var(--text-dim); }
+#label {
     font-size: 0.75rem;
-    background: rgba(187, 134, 252, 0.15);
+    font-weight: bold;
+    background: rgba(187,134,252,0.15);
     color: var(--accent);
     padding: 4px 12px;
     border-radius: 20px;
-    font-weight: bold;
 }
-
-/* --- Album Art --- */
-.album-art {
-    background: linear-gradient(45deg, #2a2a2a, #3a3a3a);
-    margin: 0 auto 25px;
-    border-radius: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.4);
-    width: 240px;
-    height: 240px;
-    overflow: hidden;
-    position: relative;
-    transition: box-shadow 0.4s ease;
-}
-
-.album-art.has-cover {
-    box-shadow: 0 10px 40px rgba(187, 134, 252, 0.35), 0 0 0 1px rgba(187,134,252,0.15);
-}
-
-#cover-img {
-    position: absolute;
-    top: 0; right: 0; bottom: 0; left: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    border-radius: 16px;
-    opacity: 0;
-    transition: opacity 0.4s ease;
-}
-
-#cover-img.visible { opacity: 1; }
-
-#cover-emoji {
+.art {
+    width: min(240px, 60vw);
+    aspect-ratio: 1;
+    margin: 0 auto 20px;
+    border-radius: 18px;
+    background: #24242c;
+    display: grid;
+    place-items: center;
     font-size: 4rem;
-    transition: opacity 0.3s ease;
-    position: relative;
-    z-index: 1;
-}
-
-/* --- Track Info --- */
-.track-info { margin-bottom: 25px; }
-#track-title  { font-size: 1.5rem; font-weight: 700; margin-bottom: 6px; display: block; }
-#track-artist { font-size: 1rem; color: var(--accent); display: block; }
-#track-album  { font-size: 0.85rem; color: var(--text-dim); margin-top: 4px; display: block; }
-
-/* --- Progress Bar --- */
-.progress-container { width: 100%; margin-bottom: 30px; }
-
-.progress-bar {
-    width: 100%;
-    height: 6px;
-    background: #333;
-    border-radius: 3px;
     overflow: hidden;
 }
-
-.progress-fill {
-    width: 0%;
-    height: 100%;
-    background: linear-gradient(90deg, var(--accent), var(--secondary));
-    border-radius: 3px;
+.art img { width: 100%; height: 100%; object-fit: cover; }
+[hidden] { display: none !important; }
+#title { font-size: 1.3rem; font-weight: 600; }
+#artist { color: var(--text-dim); margin-top: 4px; min-height: 1.2em; }
+.bar { height: 6px; background: #333; border-radius: 3px; margin-top: 18px; overflow: hidden; }
+#fill { height: 100%; width: 0; background: var(--accent); }
+.times { display: flex; justify-content: space-between; font: 0.75rem monospace; color: var(--text-dim); margin-top: 6px; }
+.controls { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 12px; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+#play { width: 70px; height: 70px; border-radius: 50%; background: var(--accent); color: var(--bg-dark); font-size: 1.6rem; }
+#skip { width: 44px; height: 44px; border-radius: 50%; background: #2a2a33; }
+input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondary); }
+.requests { display: flex; gap: 10px; margin-top: 18px; }
+.requests button {
+    flex: 1;
+    padding: 10px;
+    border-radius: 12px;
+    background: #2a2a33;
+    border: 1px solid rgba(255,255,255,0.08);
 }
-
-.time-info {
-    display: flex;
-    justify-content: space-between;
-    font-size: 0.75rem;
-    color: var(--text-dim);
-    margin-top: 8px;
-}
-
-/* --- Controls --- */
-.controls {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    align-items: center;
-}
-
-#play-btn {
-    background: var(--accent);
-    color: #121212;
-    border: none;
-    width: 70px;
-    height: 70px;
-    border-radius: 50%;
-    font-size: 0;
-    cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 0 20px rgba(187, 134, 252, 0.4);
-    -webkit-tap-highlight-color: transparent;
-}
-
-#play-btn::before {
-    content: '';
-    display: block;
-    width: 0; height: 0;
-    border-style: solid;
-    border-width: 10px 0 10px 18px;
-    border-color: transparent transparent transparent #121212;
-    margin-left: 5px;
-}
-
-#play-btn.playing::before {
-    width: 18px;
-    height: 18px;
-    background: #121212;
-    border: none;
-    margin: 0;
-}
-
-#play-btn.loading::before {
-    display: none;
-}
-
-#play-btn.loading {
-    background: transparent;
-    box-shadow: none;
-    cursor: default;
-    pointer-events: none;
-}
-
-#play-btn.loading::after {
-    content: '';
-    display: block;
-    width: 32px;
-    height: 32px;
-    border: 3px solid rgba(187, 134, 252, 0.25);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-    to { transform: rotate(360deg); }
-}
-
-#play-btn:hover { transform: scale(1.05); filter: brightness(1.1); }
-#play-btn:active { transform: scale(0.95); }
-
-/* --- Subtitles --- */
+.requests button.busy { color: var(--secondary); border-color: var(--secondary); }
+#info { font-size: 0.8rem; color: var(--text-dim); margin-top: 12px; min-height: 1.2em; }
 #subtitles {
-    min-height: 3em;
-    margin-top: 30px;
-    font-size: 1rem;
+    min-height: 4.5em;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255,255,255,0.05);
     line-height: 1.5;
     color: var(--secondary);
-    text-shadow: 0 2px 4px rgba(0,0,0,0.5);
-    border-top: 1px solid rgba(255,255,255,0.05);
-    padding-top: 20px;
 }
-
-#debug { display: none; }
-
-/* --- Volume --- */
-.volume-container {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-top: 10px;
-    width: 100%;
-    max-width: 200px;
-}
-
-.volume-icon { font-size: 1.2rem; color: var(--text-dim); }
-
-#volume-slider {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 4px;
-    background: #333;
-    border-radius: 2px;
-    outline: none;
-    cursor: pointer;
-}
-
-#volume-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px; height: 14px;
-    background: var(--secondary);
-    border-radius: 50%;
-    box-shadow: 0 0 10px rgba(3, 218, 198, 0.5);
-    transition: transform 0.2s;
-    border: none;
-}
-
-#volume-slider::-moz-range-thumb {
-    width: 14px; height: 14px;
-    background: var(--secondary);
-    border-radius: 50%;
-    box-shadow: 0 0 10px rgba(3, 218, 198, 0.5);
-    transition: transform 0.2s;
-    border: none;
-}
-
-#volume-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
-#volume-slider::-moz-range-thumb:hover { transform: scale(1.3); }
-
-/* --- Schedule --- */
-.schedule-container {
-    margin-top: 25px;
-    padding-top: 15px;
-    border-top: 1px solid rgba(255,255,255,0.05);
-    position: relative;
-}
-
-.schedule-container h2 {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    color: var(--text-dim);
-    margin-bottom: 15px;
-    text-align: center;
-}
-
-.timeline-single-row { display: flex; flex-direction: column; align-items: center; }
-
-.row {
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
-}
-
-.row div {
-    flex: 1;
-    text-align: center;
-    transition: all 0.3s ease;
-    opacity: 0.4;
-    cursor: default;
-    padding: 5px 0;
-}
-
-.row div.focus { opacity: 1; transform: scale(1.15); color: var(--secondary); }
-
-.events { font-size: 1.1rem; }
-.hours  { font-size: 0.75rem; font-family: monospace; color: var(--text-dim); }
-.descs  { font-size: 0.65rem; color: var(--text-dim); margin-top: 4px; }
-
-.timeline-line {
-    height: 1px;
-    width: 100%;
-    background: rgba(255,255,255,0.1);
-    margin: 8px 0;
-    position: relative;
-}
-
-.timeline-line::after {
-    content: '';
-    position: absolute;
-    top: -2px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 18%;
-    height: 5px;
-    background: var(--accent);
-    border-radius: 4px;
-    box-shadow: 0 0 10px var(--accent);
-}
-
-/* --- Portrait mobile --- */
-@media (max-width: 768px) and (orientation: portrait) {
-    .player-card { padding: 25px; border-radius: 18px; }
-    .album-art   { width: 200px; height: 200px; }
-    #cover-emoji { font-size: 3rem; }
-    #track-title  { font-size: 1.3rem; }
-    #track-artist { font-size: 0.95rem; }
-}
-
-@media (max-width: 480px) and (orientation: portrait) {
-    body { padding: 10px; }
-    .player-card  { padding: 20px; border-radius: 16px; }
-    .header       { flex-direction: column; gap: 10px; }
-    .album-art    { width: 160px; height: 160px; }
-    #cover-emoji  { font-size: 2.5rem; }
-    #track-title  { font-size: 1.1rem; }
-    #track-artist { font-size: 0.9rem; }
-    #play-btn     { width: 60px; height: 60px; }
-    .volume-container { max-width: 100%; }
-    #subtitles    { font-size: 0.9rem; min-height: 0.0em; }
-}
-
-/* --- Portrait mobile petit écran : masquer pochette --- */
-@media (max-height: 800px) and (orientation: portrait) {
-    .album-art { width: 100px; height: 100px; }
-    .volume-container   { display: none; }
-    .header { display: none; }
-}
-
-/* --- Paysage mobile (hauteur ≤ 500px) --- */
-@media (orientation: landscape) and (max-height: 500px) {
-
-    body {
-        align-items: flex-start;
-        padding: 6px 10px;
-    }
-
-    .player-card {
-        padding: 10px 16px;
-        border-radius: 12px;
-        max-width: 100%;
-        display: grid;
-        grid-template-columns: 85px 1fr;
-        grid-template-areas:
-            "art header"
-            "art info"
-            "art progress"
-            "art controls"
-            "sched sched";
-        column-gap: 16px;
-        row-gap: 2px;
-        text-align: left;
-    }
-
-    .album-art {
-        grid-area: art;
-        width: 85px;
-        height: 85px;
-        margin: 0 auto;
-        align-self: center;
-        justify-self: center;
-        border-radius: 10px;
-    }
-
-    .header             { grid-area: header;   margin-bottom: 0; }
-    .track-info         { grid-area: info;     margin-bottom: 0; }
-    .progress-container { grid-area: progress; margin-bottom: 0; }
-    .controls           { grid-area: controls; flex-direction: row; justify-content: flex-start; gap: 12px; }
-    .schedule-container { grid-area: sched;    margin-top: 6px; padding-top: 6px; }
-
-    #subtitles { display: none; }
-
-    #track-title  { font-size: 0.9rem; }
-    #track-artist { font-size: 0.78rem; }
-    #track-album  { font-size: 0.7rem; }
-
-    #play-btn { width: 44px; height: 44px; }
-    .volume-container   { display: none; }
-
-    h1        { font-size: 0.75rem; }
-    #metadata { font-size: 0.65rem; padding: 3px 8px; }
-
-    .schedule-container h2 { margin-bottom: 8px; }
-    .events { font-size: 0.9rem; }
-    .hours  { font-size: 0.65rem; }
-    .descs  { font-size: 0.55rem; }
-}
-
-/* --- Grand écran PC (largeur ≥ 700px, hauteur ≥ 501px) --- */
-@media (min-width: 700px) and (min-height: 501px) {
-
-    body {
-        align-items: center;
-        padding: 40px;
-    }
-
-    .player-card {
-        max-width: 1100px;
-        padding: 50px 60px;
-        border-radius: 32px;
-        display: grid;
-        grid-template-columns: 360px 1fr;
-        grid-template-areas:
-            "art header"
-            "art info"
-            "art progress"
-            "art controls"
-            "sched sched"
-            "sub sub";
-        column-gap: 60px;
-        row-gap: 16px;
-        text-align: left;
-    }
-
-    .album-art {
-        grid-area: art;
-        width: 340px;
-        height: 340px;
-        margin: 0 auto;
-        align-self: center;
-        justify-self: center;
-        border-radius: 20px;
-    }
-
-    #cover-emoji  { font-size: 6rem; }
-    #track-title  { font-size: 2.2rem; }
-    #track-artist { font-size: 1.3rem; }
-    #track-album  { font-size: 1rem; }
-
-    .header             { grid-area: header;   margin-bottom: 0; }
-    h1                  { font-size: 1.1rem; letter-spacing: 3px; }
-    #metadata           { font-size: 0.9rem; padding: 6px 16px; }
-
-    .track-info         { grid-area: info;     margin-bottom: 0; }
-    .progress-container { grid-area: progress; margin-bottom: 0; }
-    .progress-bar       { height: 8px; }
-
-    .controls           { grid-area: controls; flex-direction: row; justify-content: flex-start; gap: 24px; }
-    #play-btn           { width: 90px; height: 90px; }
-    #play-btn::before   { border-width: 14px 0 14px 24px; }
-    #play-btn.playing::before { width: 24px; height: 24px; }
-    .volume-container   { max-width: 260px; margin-top: 0; }
-
-    .schedule-container { grid-area: sched; margin-top: 20px; padding-top: 20px; }
-    .schedule-container h2 { font-size: 0.85rem; margin-bottom: 16px; }
-    .events             { font-size: 1.5rem; }
-    .hours              { font-size: 0.9rem; }
-    .descs              { font-size: 0.8rem; }
-
-    #subtitles          { grid-area: sub; margin-top: 0; font-size: 1.2rem; min-height: 2em; }
-}
-    </style>
+</style>
 </head>
 <body>
+<main>
+    <header>
+        <h1>Radio DEV</h1>
+        <div id="label">En pause</div>
+    </header>
 
-<div class="player-card">
-    <div class="header">
-        <h1>Direct</h1>
-        <div id="metadata">Connexion...</div>
+    <div class="art">
+        <img id="cover" alt="" hidden>
+        <span id="emoji">📻</span>
     </div>
 
-    <div class="album-art" id="album-art-container">
-        <img id="cover-img" src="" alt="Pochette" />
-        <span id="cover-emoji">📻</span>
-    </div>
+    <div id="title">Appuie sur lecture</div>
+    <div id="artist"></div>
 
-    <div class="track-info">
-        <span id="track-title">Titre</span>
-        <span id="track-artist">Artiste</span>
-        <span id="track-album">Album</span>
-    </div>
-
-    <div class="progress-container">
-        <div class="progress-bar">
-            <div class="progress-fill" id="progress-fill"></div>
-        </div>
-        <div class="time-info">
-            <span id="current-time">LIVE</span>
-            <span id="duration">--:--</span>
-        </div>
-    </div>
+    <div class="bar"><div id="fill"></div></div>
+    <div class="times"><span id="elapsed">00:00</span><span id="duration">--:--</span></div>
 
     <div class="controls">
-        <audio id="radio-audio">
-            <!-- src injecté dynamiquement par détectStream() -->
-        </audio>
-
-        <button id="play-btn" onclick="togglePlay()"></button>
-        <div class="volume-container">
-            <span class="volume-icon">🔈</span>
-            <input type="range" id="volume-slider" min="0" max="1" step="0.01" value="0.5">
-            <span class="volume-icon">🔊</span>
-        </div>
+        <button id="play" aria-label="Lecture ou pause">▶</button>
+        <button id="skip" aria-label="Passer">⏭</button>
     </div>
+    <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7" aria-label="Volume">
 
+    <div class="requests">
+        <button data-kind="news">📰 Flash info</button>
+        <button data-kind="podcast">🎙️ Nouveau podcast</button>
+    </div>
+    <div id="info"></div>
     <div id="subtitles"></div>
-    <div class="schedule-container">
-        <h2>Programme</h2>
-        <div class="timeline-wrapper">
-            <div id="zoom-timeline" class="timeline-single-row"></div>
-            <div id="timeline-tooltip" class="timeline-tooltip"></div>
-        </div>
-    </div>
-    <div id="debug"></div>
-</div>
+    <audio id="audio"></audio>
+</main>
 
 <script>
-const audio    = document.getElementById('radio-audio');
-const subDiv   = document.getElementById('subtitles');
-const debugDiv = document.getElementById('debug');
-const playBtn  = document.getElementById('play-btn');
-const album    = document.getElementById('track-album');
-const artist   = document.getElementById('track-artist');
-const title    = document.getElementById('track-title');
-const time     = document.getElementById('current-time');
-const duration = document.getElementById('duration');
-const progressFill  = document.getElementById('progress-fill');
-const coverImg      = document.getElementById('cover-img');
+const $ = id => document.getElementById(id);
+const audio = $('audio');
+const NAMES = { news: 'flash info', podcast: 'podcast' };
 
-let displayedData      = null;
-let currentData        = null;
-let cuesIndex          = [];
-let hasSubtitles       = false;
-let lastTrackTitle     = "";
-let isFetching         = false;
-let lastCoverUrl       = "";
+let item = null;       // élément en cours
+let partIndex = 0;     // ex. météo puis flash info
+let cues = [];
+let wanted = false;    // l'utilisateur veut écouter
+let loading = false;
+let errorCount = 0;
+let retryTimer = null;
 
-let offset             = 0; 
-let baseServerNow      = 0;
-let baseLocalTime      = 0;
-
-let icecastBufferDelay = parseFloat(localStorage.getItem('icecastBufferDelay') || '0');
-const ICECAST_BURST_DELAY = 65535 * 8 / 128000;
-
-let STREAM_URL = '/icecast/radio-public'; // fallback par défaut
-
-async function detectStream() {
-    const localHosts = ['192.168.1.20', 'radio-local.adrien-dev.fr'];
-    if (localHosts.includes(window.location.hostname)) {
-        STREAM_URL = '/icecast/radio-local';
-    } else {
-        STREAM_URL = '/icecast/radio-public';
-    }
-    audio.src = STREAM_URL + '?t=' + Date.now();
-    console.log('Stream sélectionné :', STREAM_URL);
+async function api(path, method = 'GET') {
+    const response = await fetch(path, { method, headers: { 'X-Radio': '1' } });
+    if (!response.ok) throw new Error(`${path} : ${response.status}`);
+    return response.json();
 }
 
-function getStatusUrl() {
-    if (STREAM_URL.includes('radio-local')) {
-        return '/data/status-radio-local.json';
-    }
-    return '/data/status-radio-public.json';
-}
-function getCoverUrl() {
-    if (STREAM_URL.includes('radio-local')) {
-        return '/cover-radio-local.jpg';
-    }
-    return '/cover-radio-public.jpg';
+function retryLater() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { if (wanted) advance(); }, 5000);
 }
 
+// Termine l'élément en cours et demande le suivant
+async function advance() {
+    if (loading) return;
+    loading = true;
+    clearTimeout(retryTimer);
+    try {
+        if (item) {
+            await api(`/api/done/${item.id}`, 'POST');
+            item = null;
+        }
+        const next = await api('/api/next', 'POST');
+        if (next.type === 'wait') {
+            $('title').textContent = 'Préparation du programme…';
+            retryLater();
+            return;
+        }
+        item = next;
+        partIndex = 0;
+        await playPart();
+    } catch (e) {
+        console.error(e);
+        $('info').textContent = 'Serveur injoignable, nouvel essai…';
+        retryLater();
+    } finally {
+        loading = false;
+    }
+}
 
+async function playPart() {
+    const part = item.parts[partIndex];
+    cues = [];
+    $('subtitles').textContent = '';
+    $('label').textContent = part.label;
+    $('title').textContent = item.title;
+    $('artist').textContent = [item.artist, item.album].filter(Boolean).join(' · ');
+    showCover(item.cover);
+    updateMediaSession();
+
+    audio.src = part.audio;
+    if (part.vtt) loadSubtitles(part.vtt);
+    if (wanted) {
+        try {
+            await audio.play();
+        } catch (e) {
+            // Lecture automatique refusée : un nouvel appui relancera
+            console.warn(e);
+            wanted = false;
+            refreshButton();
+        }
+    }
+}
+
+function showCover(url) {
+    const image = $('cover');
+    image.hidden = true;
+    $('emoji').hidden = false;
+    if (!url) return;
+    image.onload = () => { image.hidden = false; $('emoji').hidden = true; };
+    image.src = url;
+}
+
+async function loadSubtitles(url) {
+    const current = url;
+    const text = await (await fetch(url)).text();
+    if (item && item.parts[partIndex].vtt === current) cues = parseVtt(text);
+}
+
+function parseTime(value) {
+    return value.trim().replace(',', '.').split(':').reduce((total, n) => total * 60 + Number(n), 0);
+}
+
+function parseVtt(text) {
+    return text.split(/\n\s*\n/).flatMap(block => {
+        const lines = block.split('\n').map(l => l.trim());
+        const i = lines.findIndex(l => l.includes('-->'));
+        if (i < 0) return [];
+        const [start, end] = lines[i].split('-->').map(parseTime);
+        return [{ start, end, text: lines.slice(i + 1).join(' ') }];
+    });
+}
+
+function format(seconds) {
+    if (!Number.isFinite(seconds)) return '--:--';
+    const m = Math.floor(seconds / 60), s = Math.floor(seconds % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function refreshButton() {
+    $('play').textContent = wanted ? '⏸' : '▶';
+    if (!wanted) $('label').textContent = 'En pause';
+    else if (item) $('label').textContent = item.parts[partIndex].label;
+}
+
+function toggle(play = !wanted) {
+    wanted = play;
+    refreshButton();
+    if (!wanted) { audio.pause(); clearTimeout(retryTimer); }
+    else if (item) audio.play().catch(console.warn);
+    else advance();
+}
+
+function updateMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+        title: item.title,
+        artist: item.artist,
+        album: item.album,
+        artwork: item.cover ? [{ src: item.cover }] : [],
+    });
+}
+
+if ('mediaSession' in navigator) {
+    navigator.mediaSession.setActionHandler('play', () => toggle(true));
+    navigator.mediaSession.setActionHandler('pause', () => toggle(false));
+    navigator.mediaSession.setActionHandler('nexttrack', () => advance());
+}
 
 audio.addEventListener('ended', () => {
-    playBtn.classList.remove('playing', 'loading');
+    if (item && partIndex + 1 < item.parts.length) {
+        partIndex++;
+        playPart();
+    } else {
+        advance();
+    }
 });
 
-let retryTimeout = null;
-let isRetrying = false;
+audio.addEventListener('playing', () => { errorCount = 0; });
 
 audio.addEventListener('error', () => {
-    const error = audio.error;
-    playBtn.classList.remove('playing', 'loading');
-
-    if (error.code === 2 && !isRetrying) {
-        isRetrying = true;
-
-        console.warn("Erreur réseau — retry dans 3s");
-
-        retryTimeout = setTimeout(() => {
-            retryTimeout = null;
-
-            if (audio.paused) {
-                isRetrying = false;
-                return;
-            }
-            console.log("🔁 Reconnexion stream...");
-            audio.src = STREAM_URL + '?t=' + Date.now();
-            audio.volume = audio.volume;
-            audio.play()
-                .catch(err => {
-                    console.error("Retry échoué:", err);
-                })
-                .finally(() => {
-                    // autorise un nouveau retry seulement après tentative
-                    isRetrying = false;
-                });
-            const clickLocalTime = Date.now() / 1000;
-            const start = new Date(currentData.startedAt).getTime() / 1000;
-            const secondsSinceFetch = clickLocalTime - currentData.fetchedAt;
-            offset = (currentData.serverNow + secondsSinceFetch) - start;
-        }, 3000);
+    if (!wanted || !item) return;
+    if (++errorCount > 3) {
+        toggle(false);
+        $('info').textContent = 'Lecture impossible, vérifie le serveur.';
+        return;
     }
+    advance();
 });
 
-let waitingTimeout = null;
-
-audio.addEventListener('waiting', () => {
-    if (!audio.paused && !isRetrying) {
-        playBtn.classList.add('loading');
-        playBtn.classList.remove('playing');
-
-        clearTimeout(waitingTimeout);
-
-        waitingTimeout = setTimeout(() => {
-            if (!audio.paused && !isRetrying) {
-                isRetrying = true;
-
-                console.log("Reconnexion (waiting)...");
-                audio.src = STREAM_URL + '?t=' + Date.now();
-                audio.volume = audio.volume;
-                audio.play()
-                    .catch(console.error)
-                    .finally(() => {
-                        isRetrying = false;
-                    });
-                const clickLocalTime = Date.now() / 1000;
-                const start = new Date(currentData.startedAt).getTime() / 1000;
-                const secondsSinceFetch = clickLocalTime - currentData.fetchedAt;
-                offset = (currentData.serverNow + secondsSinceFetch) - start;
-            }
-        }, 5000);
-    }
+audio.addEventListener('timeupdate', () => {
+    const t = audio.currentTime;
+    $('elapsed').textContent = format(t);
+    $('duration').textContent = format(audio.duration);
+    $('fill').style.width = audio.duration ? `${(t / audio.duration) * 100}%` : '0';
+    const cue = cues.find(c => t >= c.start && t <= c.end);
+    const text = cue ? cue.text : '';
+    if ($('subtitles').textContent !== text) $('subtitles').textContent = text;
 });
 
-audio.addEventListener('playing', () => {
-    clearTimeout(waitingTimeout);
-    playBtn.classList.remove('loading');
-    playBtn.classList.add('playing');
+$('play').addEventListener('click', () => toggle());
+$('skip').addEventListener('click', () => { wanted = true; refreshButton(); advance(); });
+$('volume').addEventListener('input', e => { audio.volume = e.target.value ** 2; });
+audio.volume = $('volume').value ** 2;
 
-    const now = Date.now() / 1000;
-    const activeData = displayedData || currentData;
-    if (!activeData) return;
-    
-    const start = new Date(activeData.startedAt).getTime() / 1000;
-
-    const secondsSinceFetch = now - activeData.fetchedAt;
-    let offset_now = (activeData.serverNow + secondsSinceFetch) - start;
-    icecastBufferDelay = offset_now - offset + ICECAST_BURST_DELAY;
-    debugDiv.innerText = icecastBufferDelay;
-
-    if (icecastBufferDelay > 0) {
-        localStorage.setItem('icecastBufferDelay', icecastBufferDelay.toFixed(2));
-    }
-});
-
-function normalizeVtt(url) {
-    return url ? url.split('?')[0] : '';
-}
-
-function parseVttTime(t) {
-    const p = t.trim().replace(',', '.').split(':').map(Number);
-    if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
-    return p[0] * 60 + p[1];
-}
-
-function parseVTT(vttText) {
-    const cues = [];
-    const blocks = vttText.split(/\n\s*\n/);
-    blocks.forEach(block => {
-        const lines = block.split('\n').map(l => l.trim());
-        const timeLine = lines.find(l => l.includes('-->'));
-        if (timeLine) {
-            const [startStr, endStr] = timeLine.split('-->');
-            const start = parseVttTime(startStr);
-            const end = parseVttTime(endStr);
-            const textIdx = lines.indexOf(timeLine) + 1;
-            const text = lines.slice(textIdx).join(' ').trim();
-            if (text) cues.push({ start, end, text });
+document.querySelectorAll('.requests button').forEach(button => {
+    button.addEventListener('click', async () => {
+        const kind = button.dataset.kind;
+        // Débloque la lecture audio pendant que le clic est encore pris en compte
+        if (!wanted) { wanted = true; refreshButton(); if (item) audio.play().catch(console.warn); }
+        try {
+            const { ready } = await api(`/api/request/${kind}`, 'POST');
+            // Disponible : on coupe la musique, mais pas un autre flash ou podcast
+            if (!item || (ready && item.type === 'music')) advance();
+            poll();
+        } catch (e) {
+            console.error(e);
+            $('info').textContent = 'Serveur injoignable.';
         }
     });
-    return cues;
-}
+});
 
-function togglePlay() {
-    if (audio.paused) {
-        const currentVolume = audio.volume;
-        audio.load();
-        audio.src = STREAM_URL + '?t=' + Date.now();
-        audio.volume = currentVolume;
-        audio.play();
-        playBtn.classList.remove('playing');
-        playBtn.classList.add('loading');
-
-        if (currentData) {
-            const clickLocalTime = Date.now() / 1000;
-            const start = new Date(currentData.startedAt).getTime() / 1000;
-            const secondsSinceFetch = clickLocalTime - currentData.fetchedAt;
-            offset = (currentData.serverNow + secondsSinceFetch) - start;
-        }
-    } else {
-        audio.pause();
-        playBtn.classList.remove('playing');
-        subDiv.innerHTML = "";
-    }
-}
-
-const coverEmoji = document.getElementById('cover-emoji');
-const albumArtContainer = document.getElementById('album-art-container');
-
-function updateCoverArt() {
-    setTimeout(() => {
-        const tempImg = new Image();
-        tempImg.onload = () => {
-            coverImg.src = tempImg.src;
-            coverImg.classList.add('visible');
-            coverEmoji.style.opacity = '0';
-            albumArtContainer.classList.add('has-cover');
-        };
-        tempImg.onerror = () => {
-            coverImg.classList.remove('visible');
-            coverEmoji.style.opacity = '1';
-            albumArtContainer.classList.remove('has-cover');
-        };
-        tempImg.src = getCoverUrl() + "?t=" + Date.now();
-    }, 500);
-}
-
-async function fetchMetadata() {
-    if (isFetching) return;
-    isFetching = true;
+async function poll() {
     try {
-        const res = await fetch(getStatusUrl() + '?t=' + Date.now());
-        const data = await res.json();
-        data.fetchedAt = Date.now() / 1000;
-        
-        const prevVtt = normalizeVtt(currentData?.vtt);
-        currentData = data;
-
-        const newLocalTime = Date.now() / 1000;
-        const projectedServerNow = baseServerNow + (newLocalTime - baseLocalTime);
-        const serverAdvanced = data.serverNow > projectedServerNow;
-
-        if (audio.paused && (baseLocalTime === 0 || serverAdvanced)) {
-            baseServerNow = data.serverNow;
-            baseLocalTime = newLocalTime;
-        }
-
-        const trackChanged = data.title !== lastTrackTitle;
-        const vttChanged = normalizeVtt(data.vtt) !== prevVtt; // prevVtt capturé avant l'écrasement
-        
-        let pendingTrackChange = false;
-
-        if (trackChanged || vttChanged) {
-            if (pendingTrackChange) return;
-            pendingTrackChange = true;
-            lastTrackTitle = data.title;
-            
-            const delay = Math.max(icecastBufferDelay, 0.5) * 1000;
-
-            setTimeout(async () => {
-                pendingTrackChange = false;
-                subDiv.innerHTML = "";
-                cuesIndex = [];
-                hasSubtitles = false;
-                
-                const isNewShow = data.event !== displayedData?.event;
-                if (isNewShow && (audio.paused || audio.ended)) {
-                    audio.src = STREAM_URL + '?t=' + Date.now();
-                }
-                displayedData = data;
-                updateUI(data);
-
-                if (data.vtt) {
-                    const vttRes = await fetch(data.vtt);
-                    cuesIndex = parseVTT(await vttRes.text());
-                    hasSubtitles = true;
-                }
-            }, delay);
-        } else if (!data.vtt) {
-            hasSubtitles = false;
-            cuesIndex = [];
-        }
-    } catch (e) { console.error("Metadata Error:", e); }
-    finally { isFetching = false; }
-}
-
-function animate() {
-const activeData = displayedData || currentData;
-    if (!activeData) { requestAnimationFrame(animate); return; }
-
-    const now = Date.now() / 1000;
-    const elapsed = now - baseLocalTime;
-    const start = new Date(activeData.startedAt).getTime() / 1000;
-    const durationRaw = activeData.duration_raw || 1;
-
-    let currentPos;
-
-    currentPos = (baseServerNow + elapsed) - start - icecastBufferDelay;
-
-    // Sécurité pour ne pas dépasser la fin
-    currentPos = Math.max(0, Math.min(currentPos, durationRaw));
-
-    progressFill.style.width = (currentPos / durationRaw) * 100 + "%";
-    time.innerText = formatTime(currentPos);
-    duration.innerText = activeData.duration || "--:--";
-
-    if (hasSubtitles && cuesIndex.length > 0 && !audio.paused) {
-        const currentCue = cuesIndex.find(cue => currentPos >= cue.start && currentPos <= cue.end);
-        const newText = currentCue ? currentCue.text : "";
-        if (subDiv.innerHTML !== newText) subDiv.innerHTML = newText;
-    } else if (!hasSubtitles || displayedData?.event === "Musique") {
-        const durationRaw = activeData?.duration_raw || 0;
-        if (currentPos >= durationRaw || audio.paused) {
-            if (subDiv.innerHTML !== "") {
-                subDiv.innerHTML = "";
-                cuesIndex = [];
-            }
-        }
-    }
-    requestAnimationFrame(animate);
-}
-
-function updateUI(data) {
-    title.innerText  = data.title  || "";
-    artist.innerText = data.artist || "";
-    album.innerText  = data.album  || "";
-    document.getElementById('metadata').textContent = data.event;
-    lastTrackTitle = data.title;
-    updateCoverArt();
-}
-
-function formatTime(seconds) {
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-}
-
-const volumeSlider = document.getElementById('volume-slider');
-function updateVolume() {
-    const sliderValue = parseFloat(volumeSlider.value);
-    audio.volume = Math.pow(sliderValue, 2);
-}
-updateVolume();
-volumeSlider.addEventListener('input', updateVolume);
-
-async function start() {
-    await detectStream();
-    fetchMetadata();
-    animate();
-    const res = await fetch(getStatusUrl() + '?t=' + Date.now());
-    const data = await res.json();
-    data.fetchedAt = Date.now() / 1000;
-    updateUI(data);
-    displayedData = data;
-}
-
-setInterval(fetchMetadata, 1000);
-start();
-
-// --- Schedule ---
-const fullSchedule = [
-    {h: 9,  t: "📰", desc: "News"},
-    {h: 10, t: "🎙️", desc: "Chronique"},
-    {h: 12, t: "🎙️", desc: "Chronique"},
-    {h: 13, t: "📰", desc: "News"},
-    {h: 15, t: "🎙️", desc: "Chronique"},
-    {h: 17, t: "🎙️", desc: "Chronique"},
-    {h: 20, t: "📰", desc: "News"}
-];
-
-function updateZoomTimeline() {
-    const now = new Date();
-
-    // 1. Trouver l'index basé sur le moment présent
-    // On compare l'heure actuelle à l'heure prévue à Paris
-    let currentIndex = fullSchedule.findIndex(s => {
-        const eventInParis = new Date(new Date().toLocaleString("en-US", {timeZone: "Europe/Paris"}));
-        eventInParis.setHours(s.h, 0, 0, 0);
-        
-        // Si l'événement est dans le futur ou dans la marge des 15 min
-        return eventInParis > now || Math.abs(now - eventInParis) < 15 * 60000;
-    });
-
-    if (currentIndex === -1) currentIndex = 0;
-
-    const selection = [];
-    for (let i = -2; i <= 2; i++) {
-        let idx = (currentIndex + i + fullSchedule.length) % fullSchedule.length;
-        const item = fullSchedule[idx];
-
-        // --- LA CONVERSION MAGIQUE ---
-        // On crée une date fictive qui représente l'heure de Paris
-        // "2024-01-01T09:00:00" dans le fuseau Europe/Paris
-        const formatter = new Intl.DateTimeFormat('en-US', {
-            timeZone: 'Europe/Paris',
-            year: 'numeric', month: '2-digit', day: '2-digit',
-            hour: '2-digit', minute: '2-digit', second: '2-digit',
-            hour12: false
+        const s = await api('/api/status');
+        document.querySelectorAll('.requests button').forEach(b => {
+            const kind = b.dataset.kind;
+            b.classList.toggle('busy', s.running === kind || s.queued.includes(kind));
         });
-
-        // On cherche à quelle heure locale correspond le "s.h" de Paris
-        const parts = formatter.formatToParts(now);
-        const dateStr = `${parts.find(p=>p.type==='year').value}-${parts.find(p=>p.type==='month').value}-${parts.find(p=>p.type==='day').value}T${item.h.toString().padStart(2, '0')}:00:00`;
-        
-        // On crée la date en spécifiant qu'il s'agit d'une heure de Paris
-        const parisDate = new Date(new Date(dateStr).toLocaleString("en-US", {timeZone: "Europe/Paris"}));
-        
-        // .getHours() renverra l'heure locale (9h à Paris, 3h ou 4h à Québec)
-        const localH = new Date(dateStr + "Z").toLocaleTimeString('fr-FR', {
-            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, // Heure locale utilisateur
-            hour: '2-digit',
-            hour12: false
-        }).replace('24', '00'); // Gère le format minuit
-
-        // Pour éviter les bugs complexes de conversion inverse, voici la méthode la plus fiable :
-        const diffDate = new Date();
-        const parisTime = new Date(diffDate.toLocaleString("en-US", {timeZone: "Europe/Paris"}));
-        const localTime = new Date(diffDate.toLocaleString("en-US"));
-        const offset = (localTime - parisTime) / 3600000;
-        
-        const finalDisplayH = (item.h + Math.round(offset) + 24) % 24;
-
-        selection.push({ 
-            ...item, 
-            displayH: finalDisplayH,
-            isFocus: i === 0 
-        });
+        const messages = [];
+        if (s.running) messages.push(`Génération en cours : ${NAMES[s.running]}…`);
+        for (const kind of s.queued) messages.push(`${NAMES[kind]} en attente`);
+        for (const kind of s.requested) {
+            if (s.ready[kind]) messages.push(`${NAMES[kind]} prêt, à la suite`);
+        }
+        for (const [kind, error] of Object.entries(s.errors)) {
+            messages.push(`Échec ${NAMES[kind]} : ${error}`);
+        }
+        $('info').textContent = messages.join(' · ');
+    } catch {
+        $('info').textContent = 'Serveur injoignable.';
     }
-
-    // Rendu HTML
-    const container = document.getElementById('zoom-timeline');
-    if(!container) return;
-
-    container.innerHTML = `
-        <div class="row events">
-            ${selection.map(s => `<div class="${s.isFocus ? 'focus' : ''}">${s.t}</div>`).join('')}
-        </div>
-        <div class="timeline-line"></div>
-        <div class="row hours">
-            ${selection.map(s => `<div class="${s.isFocus ? 'focus' : ''}">${s.displayH}h</div>`).join('')}
-        </div>
-        <div class="row descs">
-            ${selection.map(s => `<div class="${s.isFocus ? 'focus' : ''}">${s.desc}</div>`).join('')}
-        </div>
-    `;
 }
 
-updateZoomTimeline();
-setInterval(updateZoomTimeline, 60000);
+setInterval(poll, 5000);
+poll();
 </script>
 </body>
 </html>

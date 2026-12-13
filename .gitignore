@@ -1,7 +1,3 @@
-*.mp3
-podcast-generator/
-radio-generator/
-playlist*
-.last_event*
-web/cover*
-podcasts/
+data/
+.venv/
+__pycache__/

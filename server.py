@@ -1,0 +1,115 @@
+"""Serveur web de la radio. N'écoute que sur 127.0.0.1 : l'accès distant passe par Tailscale."""
+import logging
+import os
+import signal
+import sys
+from pathlib import Path
+
+from flask import Flask, abort, jsonify, request, send_file, send_from_directory
+from waitress import serve
+
+from station import Config, Generators, Library, Station
+
+ROOT = Path(__file__).resolve().parent
+LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+
+
+def create_app(station: Station) -> Flask:
+    app = Flask(__name__, static_folder=None)
+    config = station.config
+
+    @app.before_request
+    def guard():
+        # Refuse les noms d'hôte inattendus (rebinding DNS)
+        host = request.host.rsplit(":", 1)[0]
+        if not (host in LOCAL_HOSTS or host in config.allowed_hosts or host.endswith(".ts.net")):
+            abort(403)
+        # Un autre site ne peut pas ajouter cet en-tête : protège contre le CSRF
+        if request.method == "POST" and request.headers.get("X-Radio") != "1":
+            abort(403)
+
+    @app.after_request
+    def headers(response):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.get("/")
+    def index():
+        return send_from_directory(ROOT / "web", "index.html")
+
+    @app.post("/api/next")
+    def next_item():
+        return jsonify(station.next_item())
+
+    @app.post("/api/done/<item_id>")
+    def done(item_id):
+        station.done(item_id)
+        return jsonify(ok=True)
+
+    @app.post("/api/request/<kind>")
+    def ask(kind):
+        try:
+            return jsonify(station.request(kind))
+        except ValueError:
+            abort(404)
+
+    @app.get("/api/status")
+    def status():
+        return jsonify(station.status())
+
+    @app.get("/media/segment/<segment_id>/<name>")
+    def segment(segment_id, name):
+        if not name.endswith((".mp3", ".vtt")):
+            abort(404)
+        # send_from_directory refuse toute sortie du dossier
+        return send_from_directory(station.segment_dir, f"{segment_id}/{name}", conditional=True)
+
+    @app.get("/media/music/<track_id>")
+    def music(track_id):
+        path = station.library.tracks.get(track_id)
+        if path is None or not path.is_file():
+            abort(404)
+        return send_file(path, conditional=True)
+
+    @app.get("/media/cover/<track_id>")
+    def cover(track_id):
+        path = station.library.cover(track_id)
+        if path is None:
+            abort(404)
+        return send_file(path, conditional=True)
+
+    return app
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", stream=sys.stdout)
+    log = logging.getLogger("radio")
+    config = Config.load(Path(os.getenv("RADIO_CONFIG", ROOT / "config.toml")))
+
+    for project in (config.radio_generator, config.podcast_generator):
+        if not (project / "run.sh").is_file():
+            sys.exit(f"Générateur introuvable : {project}")
+
+    library = Library(config.music_dir, config.data_dir / "covers")
+    if not library.tracks:
+        log.warning(f"Aucune musique dans {config.music_dir}")
+    generators = Generators(config)
+    station = Station(config, library, generators)
+    station.start_worker()
+
+    def stop(*_):
+        generators.stop()
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    log.info(f"Radio sur http://127.0.0.1:{config.port} ({len(library.tracks)} morceaux)")
+    serve(create_app(station), host="127.0.0.1", port=config.port, threads=8)
+
+
+if __name__ == "__main__":
+    main()
