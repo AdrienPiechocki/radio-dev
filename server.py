@@ -54,7 +54,9 @@ def create_app(station: Station) -> Flask:
     @app.post("/api/request/<kind>")
     def ask(kind):
         try:
-            return jsonify(result=station.request(kind))
+            body = request.get_json(silent=True)
+            theme = body.get("theme", "") if isinstance(body, dict) else ""
+            return jsonify(result=station.request(kind, theme))
         except ValueError:
             abort(404)
 

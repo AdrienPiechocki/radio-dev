@@ -19,6 +19,8 @@ radio-web/
 - Rien n'est calculé ni envoyé quand personne n'écoute.
 - **Aucune génération automatique.** Toutes les heures, la page propose un flash ou un podcast ; les boutons permettent aussi d'en demander.
 - **Un flash info par jour** (météo puis actualités), diffusé à l'antenne puis réécoutable toute la journée.
+- Tu peux donner le thème du prochain podcast : il sert tel quel de titre. Sans thème, l'IA en tire un.
+- Un seul podcast à la fois : pas de nouvelle génération tant qu'un autre se prépare ou attend l'antenne.
 - Un podcast demandé passe à l'antenne à la fin du morceau. S'il n'a pas été entendu jusqu'au bout, il repassera.
 
 ## Raspberry Pi pour la radio, PC pour l'IA

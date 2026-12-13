@@ -46,7 +46,8 @@ class FakeGenerators:
     def news(self, out_dir):
         return self._make(out_dir, "news")
 
-    def podcast(self, out_dir):
+    def podcast(self, out_dir, theme=""):
+        self.theme = theme
         return self._make(out_dir, "podcast")
 
 
@@ -151,16 +152,33 @@ class StationTest(unittest.TestCase):
         self.assertEqual(self.listen(again)["type"], "music")
         self.assertEqual(self.station.status()["podcasts"], 0)
 
-    def test_podcasts_are_spaced_out(self):
+    def test_one_podcast_at_a_time(self):
         item = self.station.live()
-        for _ in range(2):
-            self.station.request("podcast")
-            self.work()
+        self.assertEqual(self.station.request("podcast"), "queued")
+        self.assertEqual(self.station.request("podcast"), "queued")   # déjà en préparation
+        self.assertEqual(self.station.jobs.qsize(), 1)
+        self.work()
+        self.assertEqual(self.station.request("podcast"), "already_waiting")
+        self.assertNotIn("podcast", self.station.proposal())
+        podcast = self.listen(item)
+        music = self.listen(podcast)
+        self.assertEqual(music["type"], "music")
+        self.assertEqual(self.station.request("podcast"), "queued")
+        self.work()
         kinds = []
-        for _ in range(5):
-            item = self.listen(item)
-            kinds.append(item["type"])
-        self.assertEqual(kinds, ["podcast", "music", "music", "music", "podcast"])
+        for _ in range(3):
+            music = self.listen(music)
+            kinds.append(music["type"])
+        self.assertEqual(kinds, ["music", "music", "podcast"])     # espacés
+
+    def test_theme_reaches_the_generator(self):
+        client = create_app(self.station).test_client()
+        ok = {"X-Radio": "1"}
+        client.post("/api/request/podcast", headers=ok, json={"theme": "  --lang  Les câbles\nsous-marins "})
+        self.assertEqual(self.station.status()["theme"], "lang Les câbles sous-marins")
+        self.work()
+        self.assertEqual(self.generators.theme, "lang Les câbles sous-marins")
+        self.assertEqual(self.station.status()["theme"], "")
 
     def test_pc_off(self):
         self.generators.online = False

@@ -242,12 +242,13 @@ class Generators:
         parts.append(news)
         return "Flash info", parts
 
-    def podcast(self, out_dir: Path) -> tuple[str, list[dict]]:
+    def podcast(self, out_dir: Path, theme: str = "") -> tuple[str, list[dict]]:
         project = self.config.podcast_generator
         self._clear(project, "podcast")
         (project / "podcast_text.txt").unlink(missing_ok=True)
 
-        self._run(project, ["--lang", self.config.lang], "podcast")
+        # Un thème donné sert tel quel de titre ; sinon le générateur en tire un
+        self._run(project, ["--lang", self.config.lang, *([theme] if theme else [])], "podcast")
         lines = (project / "podcast_text.txt").read_text(encoding="utf-8").splitlines()
         title = lines[1].removeprefix("TOPIC: ").strip() if len(lines) > 1 else "Podcast"
         main = self._collect(project, "podcast", out_dir, "Podcast")
@@ -261,6 +262,11 @@ class Generators:
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             log.warning(f"Annonce indisponible : {e}")
         return title, parts
+
+
+def clean_theme(theme: str) -> str:
+    """Une seule ligne, courte, qui ne peut pas passer pour une option de ligne de commande."""
+    return " ".join(str(theme).split()).lstrip("- ")[:150]
 
 
 # ---------------------------
@@ -287,6 +293,7 @@ class Station:
         self.pending: set[str] = set()      # en file ou en cours
         self.running: str | None = None
         self.errors: dict[str, str] = {}
+        self.theme = ""                     # thème du podcast en préparation
         self.online = True                  # Ollama joignable
         self.state = self._load_state()
 
@@ -450,7 +457,7 @@ class Station:
             self._answer(KINDS)
 
     # --- génération : uniquement sur demande ---
-    def request(self, kind: str) -> str:
+    def request(self, kind: str, theme: str = "") -> str:
         if kind not in KINDS:
             raise ValueError(f"Type inconnu : {kind}")
         with self.lock:
@@ -459,9 +466,13 @@ class Station:
                 return "queued"
             if kind == "news" and self._todays_flash():
                 return "done_today"
+            if kind == "podcast" and self._waiting_podcasts():
+                return "already_waiting"   # un seul podcast à la fois
             if not self.online:
                 return "offline"
             self.errors.pop(kind, None)
+            if kind == "podcast":
+                self.theme = clean_theme(theme)
             self.pending.add(kind)
             self.jobs.put((KINDS.index(kind), kind))
             log.info(f"Génération demandée : {kind}")
@@ -485,6 +496,7 @@ class Station:
                 "errors": dict(self.errors),
                 "flash": self._todays_flash() is not None,
                 "podcasts": len(self._waiting_podcasts()),
+                "theme": self.theme if "podcast" in self.pending else "",
                 "proposal": self.proposal(),
             }
 
@@ -500,8 +512,10 @@ class Station:
         out_dir = self.segment_dir / segment_id
         try:
             out_dir.mkdir(parents=True)
-            generate = self.generators.news if kind == "news" else self.generators.podcast
-            title, parts = generate(out_dir)
+            if kind == "news":
+                title, parts = self.generators.news(out_dir)
+            else:
+                title, parts = self.generators.podcast(out_dir, self.theme)
             with self.lock:
                 on_air = (self.state["on_air"] or {}).get("id")
                 # Le nouveau flash remplace ceux des jours précédents ; les podcasts entendus sont effacés

@@ -82,6 +82,17 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
     background: #2a2a33;
     border: 1px solid rgba(255,255,255,0.08);
 }
+.requests button:disabled { opacity: 0.45; cursor: default; }
+#theme {
+    width: 100%;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #24242c;
+    border: 1px solid rgba(255,255,255,0.08);
+    color: inherit;
+    font: inherit;
+}
 .requests button.busy { color: var(--secondary); border-color: var(--secondary); }
 #info { font-size: 0.8rem; color: var(--text-dim); margin-top: 12px; min-height: 1.2em; }
 #subtitles {
@@ -126,6 +137,8 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
         </div>
     </div>
 
+    <input id="theme" type="text" maxlength="150" placeholder="Thème du prochain podcast (facultatif)"
+           aria-label="Thème du prochain podcast" enterkeyhint="go">
     <div class="requests">
         <button id="flash">📰 Flash du jour</button>
         <button data-kind="podcast">🎙️ Nouveau podcast</button>
@@ -150,8 +163,10 @@ let errorCount = 0;
 let retryTimer = null;
 let status = null;
 
-async function api(path, method = 'GET') {
-    const response = await fetch(path, { method, headers: { 'X-Radio': '1' } });
+async function api(path, method = 'GET', body = null) {
+    const headers = { 'X-Radio': '1' };
+    if (body) headers['Content-Type'] = 'application/json';
+    const response = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
     if (!response.ok) throw new Error(`${path} : ${response.status}`);
     return response.json();
 }
@@ -322,9 +337,12 @@ audio.addEventListener('timeupdate', () => {
 
 async function ask(kind) {
     try {
-        const { result } = await api(`/api/request/${kind}`, 'POST');
+        const theme = kind === 'podcast' ? $('theme').value.trim() : '';
+        const { result } = await api(`/api/request/${kind}`, 'POST', theme ? { theme } : null);
+        if (kind === 'podcast' && result === 'queued') $('theme').value = '';
         const messages = { offline: 'PC éteint : impossible de générer pour le moment.',
-                           done_today: 'Le flash du jour existe déjà.' };
+                           done_today: 'Le flash du jour existe déjà.',
+                           already_waiting: "Un podcast attend déjà de passer à l'antenne." };
         await poll();
         if (messages[result]) $('info').textContent = messages[result];
     } catch (e) {
@@ -347,13 +365,18 @@ async function poll() {
         const flash = $('flash');
         flash.textContent = status.flash ? '🔁 Écouter le flash du jour' : '📰 Générer le flash du jour';
         flash.classList.toggle('busy', busy('news'));
-        document.querySelector('[data-kind="podcast"]').classList.toggle('busy', busy('podcast'));
+        const podcast = document.querySelector('[data-kind="podcast"]');
+        podcast.classList.toggle('busy', busy('podcast'));
+        podcast.disabled = busy('podcast') || status.podcasts > 0;
 
         const messages = [];
         if (!status.online) messages.push('PC éteint');
-        if (status.running) messages.push(`Génération en cours : ${NAMES[status.running]}…`);
+        const subject = status.theme ? ` « ${status.theme} »` : '';
+        if (status.running) {
+            messages.push(`Génération en cours : ${NAMES[status.running]}${status.running === 'podcast' ? subject : ''}…`);
+        }
         for (const kind of status.queued) messages.push(`${NAMES[kind]} en attente`);
-        if (status.podcasts) messages.push(`${status.podcasts} podcast(s) bientôt à l'antenne`);
+        if (status.podcasts) messages.push(status.podcasts > 1 ? `${status.podcasts} podcasts en attente` : "Un podcast attend l'antenne");
         for (const [kind, error] of Object.entries(status.errors)) messages.push(`Échec ${NAMES[kind]} : ${error}`);
         $('info').textContent = messages.join(' · ');
         showProposal();
@@ -367,6 +390,7 @@ $('volume').addEventListener('input', e => { audio.volume = e.target.value ** 2;
 audio.volume = $('volume').value ** 2;
 document.querySelectorAll('[data-propose]').forEach(b => b.addEventListener('click', () => ask(b.dataset.propose)));
 document.querySelector('[data-kind="podcast"]').addEventListener('click', () => ask('podcast'));
+$('theme').addEventListener('keydown', e => { if (e.key === 'Enter') ask('podcast'); });
 $('dismiss').addEventListener('click', async () => { await api('/api/dismiss', 'POST'); poll(); });
 
 $('flash').addEventListener('click', async () => {
