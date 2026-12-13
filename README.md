@@ -35,7 +35,8 @@ pas de nouveaux flashs.
 Ollama reste inchangé ; Tailscale le rend accessible à tes seuls appareils :
 
 ```bash
-ollama pull gemma3n
+ollama pull gemma3n   # flash info
+ollama pull gemma4    # podcasts
 sudo tailscale serve --bg --tcp 11434 tcp://127.0.0.1:11434
 tailscale ip -4             # l'adresse à reporter sur le Pi
 ```
@@ -64,7 +65,7 @@ Puis, toujours sur le Pi, suivre les sections « Accès par Tailscale » et « D
 ## Prérequis
 
 - Linux, Python 3.11+, `ffmpeg`
-- [Ollama](https://ollama.com) avec `gemma3n`, sur cette machine ou une autre (voir ci-dessus)
+- [Ollama](https://ollama.com) avec `gemma3n` (flash info) et `gemma4` (podcasts), sur cette machine ou une autre (voir ci-dessus)
 - Une connexion internet (actualités, météo, recherche et voix `edge-tts`)
 
 ## Lancement
