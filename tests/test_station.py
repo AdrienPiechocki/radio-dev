@@ -25,6 +25,10 @@ class FakeLibrary:
 
 class FakeGenerators:
     fail = False
+    online = True
+
+    def available(self):
+        return self.online
 
     def _make(self, out_dir, name):
         if self.fail:
@@ -45,7 +49,8 @@ class StationTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.now = 1_800_000_000.0
         d = Path(self.tmp.name)
-        self.config = Config(music_dir=d, data_dir=d / "data", radio_generator=d, podcast_generator=d, feeds=[])
+        self.config = Config(music_dir=d, data_dir=d / "data", radio_generator=d, podcast_generator=d, feeds=[],
+                             podcast_stock=1)
         self.generators = FakeGenerators()
         self.station = self.make()
 
@@ -129,6 +134,38 @@ class StationTest(unittest.TestCase):
         self.station.request("podcast")
         self.station.request("news")
         self.assertEqual(self.station.jobs.get()[1], "news")
+
+    def test_offline_keeps_music_and_stock(self):
+        self.config.podcast_stock = 2
+        for _ in range(2):
+            self.play()
+            self.work()
+        self.assertEqual(self.station.status()["stock"], 2)
+        self.generators.online = False
+        self.station.refresh_online()
+        self.now += 7200
+        heard = [self.play() for _ in range(12)]
+        self.assertEqual((heard.count("podcast"), heard.count("news")), (2, 0))
+        self.assertTrue(self.station.jobs.empty())
+        self.assertEqual(self.station.request("news"), {"ready": False, "offline": True})
+        self.assertEqual(self.station.status()["errors"], {})
+
+    def test_job_queued_before_pc_stops_is_not_an_error(self):
+        self.play()
+        self.generators.online = False
+        self.work()
+        self.assertEqual((self.station.status()["errors"], self.station.pending), ({}, set()))
+        self.generators.online = True
+        self.station.refresh_online()
+        self.play()
+        self.assertIn("news", self.station.pending)
+
+    def test_local_settings_override(self):
+        d = Path(self.tmp.name)
+        (d / "c.toml").write_text('music_dir="m"\ndata_dir="d"\nradio_generator="r"\n'
+                                  'podcast_generator="p"\nfeeds=[]\nollama_host=""\n')
+        (d / "c.local.toml").write_text('ollama_host="http://100.64.0.1:11434"\n')
+        self.assertEqual(Config.load(d / "c.toml").ollama_host, "http://100.64.0.1:11434")
 
     def test_without_music(self):
         self.station = self.make(empty=True)

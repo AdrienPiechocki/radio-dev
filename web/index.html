@@ -302,7 +302,12 @@ document.querySelectorAll('.requests button').forEach(button => {
         // Débloque la lecture audio pendant que le clic est encore pris en compte
         if (!wanted) { wanted = true; refreshButton(); if (item) audio.play().catch(console.warn); }
         try {
-            const { ready } = await api(`/api/request/${kind}`, 'POST');
+            const { ready, offline } = await api(`/api/request/${kind}`, 'POST');
+            if (offline) {
+                $('info').textContent = 'PC éteint : impossible de générer pour le moment.';
+                if (!item) advance();
+                return;
+            }
             // Disponible : on coupe la musique, mais pas un autre flash ou podcast
             if (!item || (ready && item.type === 'music')) advance();
             poll();
@@ -321,6 +326,7 @@ async function poll() {
             b.classList.toggle('busy', s.running === kind || s.queued.includes(kind));
         });
         const messages = [];
+        if (!s.online) messages.push(`PC éteint · ${s.stock} podcast(s) en réserve`);
         if (s.running) messages.push(`Génération en cours : ${NAMES[s.running]}…`);
         for (const kind of s.queued) messages.push(`${NAMES[kind]} en attente`);
         for (const kind of s.requested) {

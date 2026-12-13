@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 import tomllib
+import urllib.request
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -35,6 +36,8 @@ class Config:
     feeds: list[str]
     articles: int = 8
     lang: str = "fr"
+    ollama_host: str = ""           # vide : Ollama de cette machine
+    podcast_stock: int = 3          # podcasts d'avance, pour quand Ollama est éteint
     news_max_age: int = 3600
     tracks_between_podcasts: int = 3
     retry_after: int = 600
@@ -46,6 +49,11 @@ class Config:
     def load(cls, path: Path) -> "Config":
         with open(path, "rb") as f:
             data = tomllib.load(f)
+        # Réglages propres à cette machine, hors de git
+        local = path.with_name(f"{path.stem}.local.toml")
+        if local.is_file():
+            with open(local, "rb") as f:
+                data.update(tomllib.load(f))
         base = path.resolve().parent
         for key in ("music_dir", "data_dir", "radio_generator", "podcast_generator"):
             value = Path(data[key]).expanduser()
@@ -133,6 +141,16 @@ class Generators:
         self.log_dir = config.data_dir / "logs"
         self._process: subprocess.Popen | None = None
 
+    def available(self) -> bool:
+        """Ollama répond-il ? La machine qui l'héberge peut être éteinte."""
+        host = self.config.ollama_host or os.getenv("OLLAMA_HOST") or "127.0.0.1:11434"
+        url = host if "://" in host else f"http://{host}"
+        try:
+            with urllib.request.urlopen(f"{url.rstrip('/')}/api/version", timeout=3):
+                return True
+        except (OSError, ValueError):
+            return False
+
     def stop(self) -> None:
         process = self._process
         if process and process.poll() is None:
@@ -141,6 +159,8 @@ class Generators:
     def _run(self, project: Path, args: list[str], log_name: str, env: dict | None = None) -> None:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         log_file = self.log_dir / f"{log_name}.log"
+        if self.config.ollama_host:
+            env = {"OLLAMA_HOST": self.config.ollama_host, **(env or {})}
         with open(log_file, "wb") as out:
             # Priorité basse et groupe de processus dédié pour pouvoir tout arrêter
             self._process = subprocess.Popen(
@@ -247,6 +267,7 @@ class Station:
         self.requested: set[str] = set()    # demandés par un bouton
         self.errors: dict[str, tuple[str, float]] = {}
         self.playing: str | None = None
+        self.online = True                  # Ollama joignable
         self.state = self._load_state()
 
     # --- persistance ---
@@ -348,11 +369,25 @@ class Station:
             self.jobs.put((KINDS.index(kind), kind))
             log.info(f"Génération demandée : {kind}")
 
+    def refresh_online(self) -> bool:
+        """Vérifie qu'Ollama répond. Hors du verrou : l'appel peut durer quelques secondes."""
+        online = self.generators.available()
+        with self.lock:
+            if online != self.online:
+                log.info("Ollama joignable" if online else "Ollama injoignable : pas de génération")
+                if online:
+                    self.errors.clear()  # inutile d'attendre avant de réessayer
+            self.online = online
+        return online
+
     def _trigger_automatic(self) -> None:
+        if not self.online:
+            return
         now = self.clock()
         wanted = {
             "news": now - self.state["last_news_at"] >= self.config.news_max_age,
-            "podcast": not any(s["kind"] == "podcast" and not s["heard"] for s in self.state["segments"]),
+            "podcast": sum(s["kind"] == "podcast" and not s["heard"]
+                           for s in self.state["segments"]) < self.config.podcast_stock,
         }
         for kind in KINDS:
             failed = self.errors.get(kind)
@@ -368,6 +403,9 @@ class Station:
             segment = self._ready(kind)
             if segment and segment["id"] != self.playing:
                 return {"ready": True}
+            if not self.online:
+                self.requested.discard(kind)
+                return {"ready": False, "offline": True}
             self.errors.pop(kind, None)
             self._enqueue(kind)
             return {"ready": False}
@@ -375,6 +413,8 @@ class Station:
     def status(self) -> dict:
         with self.lock:
             return {
+                "online": self.online,
+                "stock": sum(s["kind"] == "podcast" and not s["heard"] for s in self.state["segments"]),
                 "running": self.running,
                 "queued": sorted(self.pending - {self.running}),
                 "errors": {k: v[0] for k, v in self.errors.items()},
@@ -383,6 +423,12 @@ class Station:
             }
 
     def run_job(self, kind: str) -> None:
+        if not self.refresh_online():
+            # Ce n'est pas un échec : on réessaiera quand la machine sera allumée
+            with self.lock:
+                self.pending.discard(kind)
+                self.requested.discard(kind)
+            return
         with self.lock:
             self.running = kind
         segment_id = f"{datetime.fromtimestamp(self.clock()):%Y%m%d-%H%M%S}-{kind}-{uuid.uuid4().hex[:6]}"
@@ -421,6 +467,15 @@ class Station:
                 self.pending.discard(kind)
 
     def start_worker(self) -> None:
+        self.refresh_online()
+
+        def monitor():
+            while True:
+                time.sleep(15)
+                self.refresh_online()
+
+        threading.Thread(target=monitor, name="ollama", daemon=True).start()
+
         def loop():
             while True:
                 self.run_job(self.jobs.get()[1])  # une seule génération à la fois

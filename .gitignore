@@ -1,3 +1,4 @@
 data/
+config.local.toml
 .venv/
 __pycache__/
