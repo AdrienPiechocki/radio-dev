@@ -15,11 +15,11 @@ radio-web/
 
 ## Fonctionnement
 
-- Rien n'est généré tant que tu n'écoutes pas.
-- À l'écoute, la musique démarre tout de suite et la génération se fait en arrière-plan, une à la fois.
-- Un flash info (météo puis actualités) est régénéré quand le précédent a plus d'une heure. Un flash périmé n'est jamais diffusé.
-- Un podcast passe tous les quelques morceaux. Pendant l'écoute, jusqu'à trois sont préparés d'avance.
-- Les boutons « Flash info » et « Nouveau podcast » demandent un segment sans attendre.
+- **Faux direct :** l'antenne avance avec l'horloge. Tu arrives au milieu d'un morceau, et après une pause tu reviens au direct.
+- Rien n'est calculé ni envoyé quand personne n'écoute.
+- **Aucune génération automatique.** Toutes les heures, la page propose un flash ou un podcast ; les boutons permettent aussi d'en demander.
+- **Un flash info par jour** (météo puis actualités), diffusé à l'antenne puis réécoutable toute la journée.
+- Un podcast demandé passe à l'antenne à la fin du morceau. S'il n'a pas été entendu jusqu'au bout, il repassera.
 
 ## Raspberry Pi pour la radio, PC pour l'IA
 

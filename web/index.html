@@ -64,7 +64,15 @@ h1 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: v
 .controls { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 12px; }
 button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 #play { width: 70px; height: 70px; border-radius: 50%; background: var(--accent); color: var(--bg-dark); font-size: 1.6rem; }
-#skip { width: 44px; height: 44px; border-radius: 50%; background: #2a2a33; }
+#proposal {
+    margin-top: 16px;
+    padding: 12px;
+    border-radius: 14px;
+    border: 1px dashed var(--accent);
+}
+#proposal p { margin-bottom: 10px; font-size: 0.9rem; }
+#proposal div { display: flex; gap: 8px; }
+#proposal button { flex: 1; padding: 8px; border-radius: 10px; background: #2a2a33; }
 input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondary); }
 .requests { display: flex; gap: 10px; margin-top: 18px; }
 .requests button {
@@ -106,12 +114,20 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
 
     <div class="controls">
         <button id="play" aria-label="Lecture ou pause">▶</button>
-        <button id="skip" aria-label="Passer">⏭</button>
     </div>
     <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7" aria-label="Volume">
 
+    <div id="proposal" hidden>
+        <p>Envie d'un nouveau contenu ?</p>
+        <div>
+            <button data-propose="news">📰 Flash</button>
+            <button data-propose="podcast">🎙️ Podcast</button>
+            <button id="dismiss">Pas maintenant</button>
+        </div>
+    </div>
+
     <div class="requests">
-        <button data-kind="news">📰 Flash info</button>
+        <button id="flash">📰 Flash du jour</button>
         <button data-kind="podcast">🎙️ Nouveau podcast</button>
     </div>
     <div id="info"></div>
@@ -124,13 +140,15 @@ const $ = id => document.getElementById(id);
 const audio = $('audio');
 const NAMES = { news: 'flash info', podcast: 'podcast' };
 
-let item = null;       // élément en cours
-let partIndex = 0;     // ex. météo puis flash info
+let item = null;       // ce qui passe : l'antenne, ou la réécoute du flash
+let replay = false;
+let partIndex = 0;
 let cues = [];
 let wanted = false;    // l'utilisateur veut écouter
-let loading = false;
+let ticket = 0;        // annule les demandes devenues inutiles
 let errorCount = 0;
 let retryTimer = null;
+let status = null;
 
 async function api(path, method = 'GET') {
     const response = await fetch(path, { method, headers: { 'X-Radio': '1' } });
@@ -138,58 +156,64 @@ async function api(path, method = 'GET') {
     return response.json();
 }
 
-function retryLater() {
+// Se (re)brancher sur l'antenne. 'after' : ce qui vient de se terminer
+async function tune(after = null) {
+    const mine = ++ticket;
     clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => { if (wanted) advance(); }, 5000);
-}
-
-// Termine l'élément en cours et demande le suivant
-async function advance() {
-    if (loading) return;
-    loading = true;
-    clearTimeout(retryTimer);
+    replay = false;
+    item = null;
     try {
-        if (item) {
-            await api(`/api/done/${item.id}`, 'POST');
-            item = null;
-        }
-        const next = await api('/api/next', 'POST');
+        const next = await api(`/api/live${after ? `?after=${after}` : ''}`, 'POST');
+        if (mine !== ticket) return;
         if (next.type === 'wait') {
-            $('title').textContent = 'Préparation du programme…';
+            $('title').textContent = 'Rien à diffuser pour le moment';
             retryLater();
             return;
         }
-        item = next;
-        partIndex = 0;
-        await playPart();
+        await play(next);
     } catch (e) {
         console.error(e);
         $('info').textContent = 'Serveur injoignable, nouvel essai…';
         retryLater();
-    } finally {
-        loading = false;
     }
 }
 
-async function playPart() {
+function retryLater() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { if (wanted) tune(); }, 5000);
+}
+
+// Démarre un élément à la bonne position (offset en secondes depuis son début)
+async function play(next) {
+    item = next;
+    let offset = item.offset || 0;
+    partIndex = 0;
+    while (partIndex < item.parts.length - 1 && offset >= item.parts[partIndex].duration) {
+        offset -= item.parts[partIndex++].duration;
+    }
+    await playPart(offset);
+}
+
+async function playPart(offset = 0) {
     const part = item.parts[partIndex];
     cues = [];
     $('subtitles').textContent = '';
-    $('label').textContent = part.label;
     $('title').textContent = item.title;
     $('artist').textContent = [item.artist, item.album].filter(Boolean).join(' · ');
     showCover(item.cover);
     updateMediaSession();
+    refreshButton();
 
     audio.src = part.audio;
+    // Une seule fonction à la fois : une ancienne position ne peut pas s'appliquer au fichier suivant
+    audio.onloadedmetadata = () => { if (offset > 1) audio.currentTime = offset; };
     if (part.vtt) loadSubtitles(part.vtt);
     if (wanted) {
         try {
             await audio.play();
         } catch (e) {
-            // Lecture automatique refusée : un nouvel appui relancera
-            console.warn(e);
-            wanted = false;
+            if (e.name !== 'NotAllowedError') return;
+            wanted = false;  // lecture automatique refusée : un nouvel appui relancera
             refreshButton();
         }
     }
@@ -205,9 +229,8 @@ function showCover(url) {
 }
 
 async function loadSubtitles(url) {
-    const current = url;
     const text = await (await fetch(url)).text();
-    if (item && item.parts[partIndex].vtt === current) cues = parseVtt(text);
+    if (item && item.parts[partIndex].vtt === url) cues = parseVtt(text);
 }
 
 function parseTime(value) {
@@ -233,15 +256,21 @@ function format(seconds) {
 function refreshButton() {
     $('play').textContent = wanted ? '⏸' : '▶';
     if (!wanted) $('label').textContent = 'En pause';
-    else if (item) $('label').textContent = item.parts[partIndex].label;
+    else if (item) $('label').textContent = `${replay ? 'Réécoute' : 'Direct'} · ${item.parts[partIndex].label}`;
+    showProposal();
 }
 
 function toggle(play = !wanted) {
     wanted = play;
+    if (!wanted) {
+        audio.pause();
+        clearTimeout(retryTimer);
+    } else if (replay && item) {
+        audio.play().catch(console.warn);
+    } else {
+        tune();  // un direct ne se met pas en pause : on le reprend là où il en est
+    }
     refreshButton();
-    if (!wanted) { audio.pause(); clearTimeout(retryTimer); }
-    else if (item) audio.play().catch(console.warn);
-    else advance();
 }
 
 function updateMediaSession() {
@@ -257,15 +286,15 @@ function updateMediaSession() {
 if ('mediaSession' in navigator) {
     navigator.mediaSession.setActionHandler('play', () => toggle(true));
     navigator.mediaSession.setActionHandler('pause', () => toggle(false));
-    navigator.mediaSession.setActionHandler('nexttrack', () => advance());
 }
 
 audio.addEventListener('ended', () => {
-    if (item && partIndex + 1 < item.parts.length) {
+    if (!item) return;
+    if (partIndex + 1 < item.parts.length) {
         partIndex++;
         playPart();
     } else {
-        advance();
+        tune(replay ? null : item.seq);
     }
 });
 
@@ -278,7 +307,7 @@ audio.addEventListener('error', () => {
         $('info').textContent = 'Lecture impossible, vérifie le serveur.';
         return;
     }
-    advance();
+    tune(replay ? null : item.seq);
 });
 
 audio.addEventListener('timeupdate', () => {
@@ -291,55 +320,70 @@ audio.addEventListener('timeupdate', () => {
     if ($('subtitles').textContent !== text) $('subtitles').textContent = text;
 });
 
-$('play').addEventListener('click', () => toggle());
-$('skip').addEventListener('click', () => { wanted = true; refreshButton(); advance(); });
-$('volume').addEventListener('input', e => { audio.volume = e.target.value ** 2; });
-audio.volume = $('volume').value ** 2;
+async function ask(kind) {
+    try {
+        const { result } = await api(`/api/request/${kind}`, 'POST');
+        const messages = { offline: 'PC éteint : impossible de générer pour le moment.',
+                           done_today: 'Le flash du jour existe déjà.' };
+        await poll();
+        if (messages[result]) $('info').textContent = messages[result];
+    } catch (e) {
+        console.error(e);
+        $('info').textContent = 'Serveur injoignable.';
+    }
+}
 
-document.querySelectorAll('.requests button').forEach(button => {
-    button.addEventListener('click', async () => {
-        const kind = button.dataset.kind;
-        // Débloque la lecture audio pendant que le clic est encore pris en compte
-        if (!wanted) { wanted = true; refreshButton(); if (item) audio.play().catch(console.warn); }
-        try {
-            const { ready, offline } = await api(`/api/request/${kind}`, 'POST');
-            if (offline) {
-                $('info').textContent = 'PC éteint : impossible de générer pour le moment.';
-                if (!item) advance();
-                return;
-            }
-            // Disponible : on coupe la musique, mais pas un autre flash ou podcast
-            if (!item || (ready && item.type === 'music')) advance();
-            poll();
-        } catch (e) {
-            console.error(e);
-            $('info').textContent = 'Serveur injoignable.';
-        }
-    });
-});
+// Proposée seulement pendant l'écoute
+function showProposal() {
+    const kinds = status && wanted ? status.proposal : [];
+    $('proposal').hidden = kinds.length === 0;
+    document.querySelectorAll('[data-propose]').forEach(b => { b.hidden = !kinds.includes(b.dataset.propose); });
+}
 
 async function poll() {
     try {
-        const s = await api('/api/status');
-        document.querySelectorAll('.requests button').forEach(b => {
-            const kind = b.dataset.kind;
-            b.classList.toggle('busy', s.running === kind || s.queued.includes(kind));
-        });
+        status = await api('/api/status');
+        const busy = kind => status.running === kind || status.queued.includes(kind);
+        const flash = $('flash');
+        flash.textContent = status.flash ? '🔁 Écouter le flash du jour' : '📰 Générer le flash du jour';
+        flash.classList.toggle('busy', busy('news'));
+        document.querySelector('[data-kind="podcast"]').classList.toggle('busy', busy('podcast'));
+
         const messages = [];
-        if (!s.online) messages.push(`PC éteint · ${s.stock} podcast(s) en réserve`);
-        if (s.running) messages.push(`Génération en cours : ${NAMES[s.running]}…`);
-        for (const kind of s.queued) messages.push(`${NAMES[kind]} en attente`);
-        for (const kind of s.requested) {
-            if (s.ready[kind]) messages.push(`${NAMES[kind]} prêt, à la suite`);
-        }
-        for (const [kind, error] of Object.entries(s.errors)) {
-            messages.push(`Échec ${NAMES[kind]} : ${error}`);
-        }
+        if (!status.online) messages.push('PC éteint');
+        if (status.running) messages.push(`Génération en cours : ${NAMES[status.running]}…`);
+        for (const kind of status.queued) messages.push(`${NAMES[kind]} en attente`);
+        if (status.podcasts) messages.push(`${status.podcasts} podcast(s) bientôt à l'antenne`);
+        for (const [kind, error] of Object.entries(status.errors)) messages.push(`Échec ${NAMES[kind]} : ${error}`);
         $('info').textContent = messages.join(' · ');
+        showProposal();
     } catch {
         $('info').textContent = 'Serveur injoignable.';
     }
 }
+
+$('play').addEventListener('click', () => toggle());
+$('volume').addEventListener('input', e => { audio.volume = e.target.value ** 2; });
+audio.volume = $('volume').value ** 2;
+document.querySelectorAll('[data-propose]').forEach(b => b.addEventListener('click', () => ask(b.dataset.propose)));
+document.querySelector('[data-kind="podcast"]').addEventListener('click', () => ask('podcast'));
+$('dismiss').addEventListener('click', async () => { await api('/api/dismiss', 'POST'); poll(); });
+
+$('flash').addEventListener('click', async () => {
+    if (!status?.flash) return ask('news');
+    const mine = ++ticket;
+    clearTimeout(retryTimer);
+    wanted = true;
+    try {
+        const flash = await api('/api/flash', 'POST');
+        if (mine !== ticket) return;
+        replay = true;
+        await play(flash);
+    } catch (e) {
+        console.error(e);
+        tune();
+    }
+});
 
 setInterval(poll, 5000);
 poll();

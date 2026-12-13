@@ -40,21 +40,28 @@ def create_app(station: Station) -> Flask:
     def index():
         return send_from_directory(ROOT / "web", "index.html")
 
-    @app.post("/api/next")
-    def next_item():
-        return jsonify(station.next_item())
+    @app.post("/api/live")
+    def live():
+        return jsonify(station.live(request.args.get("after", type=int)))
 
-    @app.post("/api/done/<item_id>")
-    def done(item_id):
-        station.done(item_id)
-        return jsonify(ok=True)
+    @app.post("/api/flash")
+    def flash():
+        item = station.replay_flash()
+        if item is None:
+            abort(404)
+        return jsonify(item)
 
     @app.post("/api/request/<kind>")
     def ask(kind):
         try:
-            return jsonify(station.request(kind))
+            return jsonify(result=station.request(kind))
         except ValueError:
             abort(404)
+
+    @app.post("/api/dismiss")
+    def dismiss():
+        station.dismiss()
+        return jsonify(ok=True)
 
     @app.get("/api/status")
     def status():

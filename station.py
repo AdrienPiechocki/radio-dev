@@ -37,10 +37,8 @@ class Config:
     articles: int = 8
     lang: str = "fr"
     ollama_host: str = ""           # vide : Ollama de cette machine
-    podcast_stock: int = 3          # podcasts d'avance, pour quand Ollama est éteint
-    news_max_age: int = 3600
+    proposal_interval: int = 3600   # une proposition de génération par créneau
     tracks_between_podcasts: int = 3
-    retry_after: int = 600
     generation_timeout: int = 1800
     port: int = 8090
     allowed_hosts: tuple[str, ...] = ()
@@ -62,6 +60,19 @@ class Config:
         return cls(**data)
 
 
+def audio_duration(path: Path) -> float:
+    """Durée en secondes ; 0 si le fichier est illisible."""
+    try:
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, timeout=30, check=True,
+        )
+        return float(probe.stdout.strip())
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        log.warning(f"Durée illisible pour {path.name} : {e}")
+        return 0.0
+
+
 # ---------------------------
 # Musique
 # ---------------------------
@@ -73,6 +84,7 @@ class Library:
         self.cover_dir = cover_dir
         self.tracks: dict[str, Path] = {}
         self._queue: list[str] = []
+        self._durations: dict[str, float] = {}
         self.scan()
 
     def scan(self) -> None:
@@ -92,6 +104,11 @@ class Library:
             if track_id in self.tracks and self.tracks[track_id].is_file():
                 return track_id
         return None
+
+    def duration(self, track_id: str) -> float:
+        if track_id not in self._durations:
+            self._durations[track_id] = audio_duration(self.tracks[track_id])
+        return self._durations[track_id]
 
     def tags(self, track_id: str) -> dict:
         path = self.tracks[track_id]
@@ -192,7 +209,7 @@ class Generators:
             shutil.copy(source, audio)
         source.unlink()
 
-        part = {"label": label, "audio": audio.name, "vtt": None}
+        part = {"label": label, "audio": audio.name, "vtt": None, "duration": audio_duration(audio)}
         subtitles = project / f"{stem}.vtt"
         if subtitles.exists():
             shutil.move(subtitles, out_dir / f"{stem}.vtt")
@@ -249,7 +266,13 @@ class Generators:
 # ---------------------------
 # Station
 # ---------------------------
+# Au-delà de ce silence, on ne reprend pas où l'on en était : on « allume la radio »
+RESUME_WINDOW = 30
+
+
 class Station:
+    """Un faux direct : l'antenne avance avec l'horloge, mais n'est calculée que pour un auditeur."""
+
     def __init__(self, config: Config, library, generators, clock=time.time):
         self.config = config
         self.library = library
@@ -260,24 +283,23 @@ class Station:
         self.segment_dir.mkdir(parents=True, exist_ok=True)
 
         self.lock = threading.RLock()
-        # Le flash, court, passe devant un podcast qui attend
         self.jobs: queue.PriorityQueue[tuple[int, str]] = queue.PriorityQueue()
         self.pending: set[str] = set()      # en file ou en cours
         self.running: str | None = None
-        self.requested: set[str] = set()    # demandés par un bouton
-        self.errors: dict[str, tuple[str, float]] = {}
-        self.playing: str | None = None
+        self.errors: dict[str, str] = {}
         self.online = True                  # Ollama joignable
         self.state = self._load_state()
 
     # --- persistance ---
     def _load_state(self) -> dict:
-        state = {"segments": [], "last_news_at": 0, "tracks_since_podcast": 0}
+        state = {"segments": [], "tracks_since_podcast": self.config.tracks_between_podcasts,
+                 "on_air": None, "seq": 0, "answered": {"slot": 0, "kinds": []}}
         try:
-            state.update(json.loads(self.state_file.read_text(encoding="utf-8")))
+            saved = json.loads(self.state_file.read_text(encoding="utf-8"))
+            state.update({k: v for k, v in saved.items() if k in state})
         except FileNotFoundError:
             pass
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError, AttributeError) as e:
             log.warning(f"État illisible, on repart de zéro : {e}")
         state["segments"] = [s for s in state["segments"] if (self.segment_dir / s["id"]).is_dir()]
         # Restes d'une génération interrompue
@@ -292,82 +314,158 @@ class Station:
         tmp.write_text(json.dumps(self.state, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, self.state_file)
 
-    # --- sélection ---
-    def _ready(self, kind: str) -> dict | None:
-        """Le plus ancien segment de ce type pas encore écouté et encore valable."""
-        for segment in self.state["segments"]:
-            if segment["kind"] != kind or segment["heard"]:
-                continue
-            if kind == "news" and self.clock() - segment["created"] >= self.config.news_max_age:
-                continue  # un flash périmé n'est jamais diffusé
-            return segment
-        return None
+    # --- segments ---
+    def _segment(self, segment_id: str) -> dict | None:
+        return next((s for s in self.state["segments"] if s["id"] == segment_id), None)
+
+    def _todays_flash(self) -> dict | None:
+        today = datetime.fromtimestamp(self.clock()).date()
+        return next((s for s in reversed(self.state["segments"])
+                     if s["kind"] == "news" and datetime.fromtimestamp(s["created"]).date() == today), None)
+
+    def _waiting_podcasts(self) -> list[dict]:
+        return [s for s in self.state["segments"] if s["kind"] == "podcast" and not s["heard"]]
 
     def _segment_item(self, segment: dict) -> dict:
-        self.playing = segment["id"]
-        self.requested.discard(segment["kind"])
         base = f"/media/segment/{segment['id']}"
-        return {
-            "type": segment["kind"],
-            "id": segment["id"],
-            "title": segment["title"],
-            "artist": ARTISTS[segment["kind"]],
-            "album": "",
-            "cover": None,
-            "parts": [
-                {"label": p["label"], "audio": f"{base}/{p['audio']}",
-                 "vtt": f"{base}/{p['vtt']}" if p["vtt"] else None}
-                for p in segment["parts"]
-            ],
-        }
+        parts = []
+        for p in segment["parts"]:
+            if not p.get("duration"):
+                p["duration"] = audio_duration(self.segment_dir / segment["id"] / p["audio"])
+            parts.append({"label": p["label"], "duration": p["duration"], "audio": f"{base}/{p['audio']}",
+                          "vtt": f"{base}/{p['vtt']}" if p["vtt"] else None})
+        return {"type": segment["kind"], "id": segment["id"], "title": segment["title"],
+                "artist": ARTISTS[segment["kind"]], "album": "", "cover": None, "parts": parts}
 
-    def next_item(self) -> dict:
-        """Appelé par le lecteur : c'est ce qui signale que quelqu'un écoute."""
-        with self.lock:
-            self._trigger_automatic()
-
-            for kind in KINDS:
-                if kind in self.requested and (segment := self._ready(kind)):
-                    return self._segment_item(segment)
-            if segment := self._ready("news"):
-                return self._segment_item(segment)
-            podcast = self._ready("podcast")
-            if podcast and self.state["tracks_since_podcast"] >= self.config.tracks_between_podcasts:
-                return self._segment_item(podcast)
-
+    def _track_item(self) -> dict | None:
+        for _ in range(20):  # écarte les fichiers illisibles
             track_id = self.library.pick()
             if track_id is None:
-                return self._segment_item(podcast) if podcast else {"type": "wait"}
-            self.playing = track_id
-            return {
-                "type": "music",
-                "id": track_id,
-                **self.library.tags(track_id),
-                "cover": f"/media/cover/{track_id}",
-                "parts": [{"label": "Musique", "audio": f"/media/music/{track_id}", "vtt": None}],
-            }
+                return None
+            duration = self.library.duration(track_id)
+            if duration > 0:
+                return {"type": "music", "id": track_id, **self.library.tags(track_id),
+                        "cover": f"/media/cover/{track_id}",
+                        "parts": [{"label": "Musique", "duration": duration,
+                                   "audio": f"/media/music/{track_id}", "vtt": None}]}
+        return None
 
-    def done(self, item_id: str) -> None:
-        """Le lecteur a terminé (ou passé) un élément."""
+    # --- antenne ---
+    def _choose(self) -> dict | None:
+        flash = self._todays_flash()
+        if flash and not flash["heard"]:
+            return self._segment_item(flash)
+        podcasts = self._waiting_podcasts()
+        if podcasts and self.state["tracks_since_podcast"] >= self.config.tracks_between_podcasts:
+            return self._segment_item(podcasts[0])
+        track = self._track_item()
+        if track:
+            return track
+        return self._segment_item(podcasts[0]) if podcasts else None
+
+    def _put_on_air(self, item: dict, start: float) -> None:
+        self.state["seq"] += 1
+        self.state["on_air"] = {**item, "seq": self.state["seq"], "start": start}
+
+    def _finish(self, on_air: dict) -> None:
+        """L'auditeur a entendu la fin : c'est seulement là qu'un segment est considéré comme diffusé."""
+        segment = self._segment(on_air["id"])
+        if segment:
+            segment["heard"] = True
+            if segment["kind"] == "podcast":
+                self.state["tracks_since_podcast"] = 0
+        elif on_air["type"] == "music":
+            self.state["tracks_since_podcast"] += 1
+
+    def live(self, after: int | None = None) -> dict:
+        """Ce qui passe à l'antenne maintenant. 'after' : numéro de ce que l'auditeur vient de finir."""
         with self.lock:
-            if item_id != self.playing:
-                return
-            self.playing = None
-            segment = next((s for s in self.state["segments"] if s["id"] == item_id), None)
-            if segment is None:
-                self.state["tracks_since_podcast"] += 1
-            else:
-                segment["heard"] = True
-                if segment["kind"] == "podcast":
-                    self.state["tracks_since_podcast"] = 0
-            self._save_state()
+            now = self.clock()
+            on_air = self.state["on_air"]
+            if on_air:
+                end = on_air["start"] + sum(p["duration"] for p in on_air["parts"])
+                finished = after == on_air["seq"]
+                usable = all(self._exists(p["audio"]) for p in on_air["parts"])
+                if not finished and now < end and usable:
+                    return {**on_air, "offset": now - on_air["start"]}
+                if finished:
+                    self._finish(on_air)
 
-    # --- génération ---
-    def _enqueue(self, kind: str) -> None:
-        if kind not in self.pending:
+            if on_air and (after == on_air["seq"] or now - end < RESUME_WINDOW):
+                item = self._choose()
+                offset = 0
+            else:
+                # On allume la radio : au milieu d'un morceau
+                item = self._track_item()
+                offset = random.uniform(0, item["parts"][0]["duration"] * 0.8) if item else 0
+                if item is None:
+                    item = self._choose()
+            if item is None:
+                self.state["on_air"] = None
+                return {"type": "wait"}
+            self._put_on_air(item, now - offset)
+            self._save_state()
+            return {**self.state["on_air"], "offset": offset}
+
+    def _exists(self, url: str) -> bool:
+        kind, *rest = url.removeprefix("/media/").split("/")
+        if kind == "segment":
+            return self.segment_dir.joinpath(*rest).is_file()
+        return rest[0] in self.library.tracks
+
+    def replay_flash(self) -> dict | None:
+        """Le flash du jour depuis le début, en dehors de l'antenne."""
+        with self.lock:
+            flash = self._todays_flash()
+            if flash is None:
+                return None
+            flash["heard"] = True  # inutile de le repasser ensuite
+            self._save_state()
+            return {**self._segment_item(flash), "offset": 0}
+
+    # --- propositions ---
+    def _slot(self) -> int:
+        return int(self.clock() // self.config.proposal_interval)
+
+    def _possible(self, kind: str) -> bool:
+        if not self.online or kind in self.pending:
+            return False
+        return self._todays_flash() is None if kind == "news" else not self._waiting_podcasts()
+
+    def proposal(self) -> list[str]:
+        with self.lock:
+            answered = self.state["answered"]
+            done = answered["kinds"] if answered["slot"] == self._slot() else []
+            return [k for k in KINDS if k not in done and self._possible(k)]
+
+    def _answer(self, kinds) -> None:
+        slot = self._slot()
+        if self.state["answered"]["slot"] != slot:
+            self.state["answered"] = {"slot": slot, "kinds": []}
+        self.state["answered"]["kinds"] = sorted({*self.state["answered"]["kinds"], *kinds})
+        self._save_state()
+
+    def dismiss(self) -> None:
+        with self.lock:
+            self._answer(KINDS)
+
+    # --- génération : uniquement sur demande ---
+    def request(self, kind: str) -> str:
+        if kind not in KINDS:
+            raise ValueError(f"Type inconnu : {kind}")
+        with self.lock:
+            self._answer([kind])
+            if kind in self.pending:
+                return "queued"
+            if kind == "news" and self._todays_flash():
+                return "done_today"
+            if not self.online:
+                return "offline"
+            self.errors.pop(kind, None)
             self.pending.add(kind)
             self.jobs.put((KINDS.index(kind), kind))
             log.info(f"Génération demandée : {kind}")
+            return "queued"
 
     def refresh_online(self) -> bool:
         """Vérifie qu'Ollama répond. Hors du verrou : l'appel peut durer quelques secondes."""
@@ -375,59 +473,26 @@ class Station:
         with self.lock:
             if online != self.online:
                 log.info("Ollama joignable" if online else "Ollama injoignable : pas de génération")
-                if online:
-                    self.errors.clear()  # inutile d'attendre avant de réessayer
             self.online = online
         return online
-
-    def _trigger_automatic(self) -> None:
-        if not self.online:
-            return
-        now = self.clock()
-        wanted = {
-            "news": now - self.state["last_news_at"] >= self.config.news_max_age,
-            "podcast": sum(s["kind"] == "podcast" and not s["heard"]
-                           for s in self.state["segments"]) < self.config.podcast_stock,
-        }
-        for kind in KINDS:
-            failed = self.errors.get(kind)
-            if wanted[kind] and not (failed and now - failed[1] < self.config.retry_after):
-                self._enqueue(kind)
-
-    def request(self, kind: str) -> dict:
-        """Demande explicite par un bouton. 'ready' : disponible tout de suite."""
-        if kind not in KINDS:
-            raise ValueError(f"Type inconnu : {kind}")
-        with self.lock:
-            self.requested.add(kind)
-            segment = self._ready(kind)
-            if segment and segment["id"] != self.playing:
-                return {"ready": True}
-            if not self.online:
-                self.requested.discard(kind)
-                return {"ready": False, "offline": True}
-            self.errors.pop(kind, None)
-            self._enqueue(kind)
-            return {"ready": False}
 
     def status(self) -> dict:
         with self.lock:
             return {
                 "online": self.online,
-                "stock": sum(s["kind"] == "podcast" and not s["heard"] for s in self.state["segments"]),
                 "running": self.running,
                 "queued": sorted(self.pending - {self.running}),
-                "errors": {k: v[0] for k, v in self.errors.items()},
-                "ready": {k: self._ready(k) is not None for k in KINDS},
-                "requested": sorted(self.requested),
+                "errors": dict(self.errors),
+                "flash": self._todays_flash() is not None,
+                "podcasts": len(self._waiting_podcasts()),
+                "proposal": self.proposal(),
             }
 
     def run_job(self, kind: str) -> None:
         if not self.refresh_online():
-            # Ce n'est pas un échec : on réessaiera quand la machine sera allumée
+            # Ce n'est pas un échec : on pourra redemander quand la machine sera allumée
             with self.lock:
                 self.pending.discard(kind)
-                self.requested.discard(kind)
             return
         with self.lock:
             self.running = kind
@@ -438,20 +503,18 @@ class Station:
             generate = self.generators.news if kind == "news" else self.generators.podcast
             title, parts = generate(out_dir)
             with self.lock:
-                now = self.clock()
-                # Les anciens segments écoutés ou remplacés sont supprimés
+                on_air = (self.state["on_air"] or {}).get("id")
+                # Le nouveau flash remplace ceux des jours précédents ; les podcasts entendus sont effacés
                 keep = []
                 for old in self.state["segments"]:
                     obsolete = old["kind"] == kind and (old["heard"] or kind == "news")
-                    if obsolete and old["id"] != self.playing:
+                    if obsolete and old["id"] != on_air:
                         shutil.rmtree(self.segment_dir / old["id"], ignore_errors=True)
                     else:
                         keep.append(old)
                 keep.append({"id": segment_id, "kind": kind, "title": title, "parts": parts,
-                             "created": now, "heard": False})
+                             "created": self.clock(), "heard": False})
                 self.state["segments"] = keep
-                if kind == "news":
-                    self.state["last_news_at"] = now
                 self.errors.pop(kind, None)
                 self._save_state()
             log.info(f"Prêt : {title}")
@@ -459,8 +522,7 @@ class Station:
             log.exception(f"Génération « {kind} » en échec")
             shutil.rmtree(out_dir, ignore_errors=True)
             with self.lock:
-                self.errors[kind] = (str(e), self.clock())
-                self.requested.discard(kind)
+                self.errors[kind] = str(e)
         finally:
             with self.lock:
                 self.running = None

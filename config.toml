@@ -21,10 +21,8 @@ feeds = [
 ollama_host = ""
 
 # Programmation
-podcast_stock = 3            # podcasts préparés d'avance, écoutables PC éteint
-news_max_age = 3600          # un flash plus vieux (en secondes) est régénéré
-tracks_between_podcasts = 3
-retry_after = 600            # délai avant de réessayer après un échec
+proposal_interval = 3600     # une proposition de génération par heure
+tracks_between_podcasts = 3  # morceaux entre deux podcasts en attente
 generation_timeout = 1800
 
 # Réseau : le serveur n'écoute que sur 127.0.0.1
