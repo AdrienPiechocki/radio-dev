@@ -589,13 +589,10 @@ class Station:
             else:
                 title, parts = self.generators.podcast(out_dir, self.subject, self.theme)
             with self.lock:
-                # Le nouveau flash remplace les anciens ; les podcasts entendus sont effacés.
-                # Un flash refait reste sur le disque : il est peut-être en pause sur le lecteur
-                previous = self._todays_flash() if kind == "news" else None
+                # Un seul flash et un seul podcast gardés : le nouveau efface le précédent
                 keep = []
                 for old in self.state["segments"]:
-                    obsolete = old["kind"] == kind and (old["heard"] or kind == "news")
-                    if obsolete and old is not previous:
+                    if old["kind"] == kind:
                         shutil.rmtree(self.segment_dir / old["id"], ignore_errors=True)
                     else:
                         keep.append(old)

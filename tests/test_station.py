@@ -162,9 +162,8 @@ class StationTest(unittest.TestCase):
             self.assertTrue(self.generators.again)
             flashes.append(self.station.replay_flash())
         self.assertEqual(len({f["id"] for f in flashes}), 3)
-        # Le précédent reste lisible, les plus anciens sont effacés
-        self.assertEqual(sorted(p.name for p in self.station.segment_dir.iterdir()),
-                         sorted(f["id"] for f in flashes[1:]))
+        # Seul le dernier flash reste sur le disque
+        self.assertEqual([p.name for p in self.station.segment_dir.iterdir()], [flashes[-1]["id"]])
         self.generators.fail = True
         ask()
         self.work()
