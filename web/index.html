@@ -82,6 +82,8 @@ h1 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: v
 .controls { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 8px; }
 .seek { width: 46px; height: 46px; border-radius: 50%; font-size: 0.85rem; }
 #play { width: 70px; height: 70px; border-radius: 50%; background: var(--accent); color: var(--bg-dark); font-size: 1.6rem; }
+#player svg { width: 1.2em; height: 1.2em; fill: currentColor; vertical-align: middle; pointer-events: none; }
+#play:not(.playing) .i-pause, #play.playing .i-play { display: none; }
 .volume { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 12px; font-size: 0.85rem; }
 .volume input { width: 180px; accent-color: var(--secondary); }
 #music { margin-top: 12px; padding: 8px 16px; border-radius: 20px; font-size: 0.85rem; }
@@ -153,11 +155,11 @@ h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: 
         <div class="times"><span id="elapsed">00:00</span><span id="duration">--:--</span></div>
 
         <div class="controls">
-            <button id="start" class="seek" aria-label="Revenir au début" title="Revenir au début">⏮</button>
+            <button id="start" class="seek" aria-label="Revenir au début" title="Revenir au début"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zM19 5v14L9 12z"/></svg></button>
             <button id="back" class="seek" aria-label="Reculer de 15 secondes" title="Reculer de 15 secondes">-15</button>
-            <button id="play" aria-label="Lecture ou pause">▶</button>
+            <button id="play" aria-label="Lecture ou pause"><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
             <button id="forward" class="seek" aria-label="Avancer de 15 secondes" title="Avancer de 15 secondes">+15</button>
-            <button id="end" class="seek" aria-label="Aller à la fin" title="Aller à la fin">⏭</button>
+            <button id="end" class="seek" aria-label="Aller à la fin" title="Aller à la fin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM5 5v14l10-7z"/></svg></button>
         </div>
         <label class="volume">🔊 <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7" aria-label="Volume"></label>
 
@@ -382,7 +384,7 @@ function format(seconds) {
 }
 
 function refreshButton() {
-    $('play').textContent = wanted ? '⏸' : '▶';
+    $('play').classList.toggle('playing', wanted);
     if (!wanted) $('label').textContent = 'En pause';
     else if (item) {
         const { label } = item.parts[partIndex];
