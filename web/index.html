@@ -95,7 +95,7 @@ h1 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: v
 #tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--bg-dark); }
 #tabs button { position: relative; padding: 9px 4px; border-radius: 10px; background: none; color: var(--text-dim); font-size: 0.9rem; }
 #tabs button[aria-selected=true] { background: var(--button-bg); color: #fff; font-weight: 600; }
-/* Point : génération en cours, ou podcast à écouter */
+/* Point : génération en cours */
 #tabs button.dot::after { content: ''; position: absolute; top: 5px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--secondary); }
 [role=tabpanel] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 16px; }
 h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); }
@@ -566,7 +566,7 @@ async function poll() {
         $('podcasts-info').textContent = progress('podcast')
             || (waiting ? "Pour en générer un autre, écoute ou supprime d'abord celui-ci." : '');
         $('tab-news').classList.toggle('dot', busy('news'));
-        $('tab-podcasts').classList.toggle('dot', busy('podcast') || waiting);
+        $('tab-podcasts').classList.toggle('dot', busy('podcast'));
 
         $('sources-note').textContent = status.flash
             ? 'Ce choix servira au prochain flash : « Régénérer » refait celui du jour.'
