@@ -32,6 +32,7 @@ MAX_ADDED_FEEDS = 20
 HISTORY_TRACKS = 100   # morceaux que « précédent » peut remonter
 KINDS = ("news", "podcast")
 ARTISTS = {"news": "News IA", "podcast": "Chronique IA"}
+COVER = Path(__file__).resolve().parent / "web" / "cover.png"
 
 
 # ---------------------------
@@ -153,6 +154,44 @@ def tag_audio(audio: Path, target: Path, cues: list[tuple[float, str]], title: s
         log.warning(f"Sous-titres non intégrés : {e}")
         tmp.unlink(missing_ok=True)
         return None
+    return target
+
+
+def srt_time(seconds: float) -> str:
+    minutes, milliseconds = divmod(round(seconds * 1000), 60000)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02d}:{minutes:02d}:{milliseconds // 1000:02d},{milliseconds % 1000:03d}"
+
+
+def mux_subtitles(audio: Path, target: Path, cues: list[tuple[float, str]], end: float,
+                  title: str, artist: str) -> Path | None:
+    """Le même son dans un fichier Matroska avec une vraie piste de sous-titres : mpv et VLC l'affichent,
+    ce qu'ils ne font pas avec les paroles d'un MP3."""
+    if target.is_file():
+        return target
+    token = uuid.uuid4().hex
+    tmp, srt = target.with_name(f"{token}.tmp.mka"), target.with_name(f"{token}.tmp.srt")
+    # Chaque phrase reste affichée jusqu'à la suivante
+    ends = [start for start, _ in cues[1:]] + [max(end, cues[-1][0] + 5)]
+    try:
+        srt.write_text("\n".join(f"{i}\n{srt_time(start)} --> {srt_time(stop)}\n{text}\n"
+                                 for i, ((start, text), stop) in enumerate(zip(cues, ends), 1)), encoding="utf-8")
+        # L'image en pièce jointe fait ouvrir une fenêtre au lecteur, où s'affichent les sous-titres
+        cover = ["-attach", str(COVER), "-metadata:s:t", "mimetype=image/png",
+                 "-metadata:s:t", "filename=cover.png"] if COVER.is_file() else []
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(audio), "-i", str(srt),
+             "-map", "0:a", "-map", "1", "-c:a", "copy", "-c:s", "srt", "-disposition:s:0", "default",
+             "-metadata", f"title={title}", "-metadata", f"artist={artist}", *cover, str(tmp)],
+            timeout=300, check=True,
+        )
+        os.replace(tmp, target)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning(f"Fichier sous-titré impossible : {e}")
+        tmp.unlink(missing_ok=True)
+        return None
+    finally:
+        srt.unlink(missing_ok=True)
     return target
 
 
@@ -551,8 +590,9 @@ class Station:
                 self._save_state()
 
     # --- téléchargement ---
-    def download(self, kind: str) -> tuple[Path, str] | None:
-        """Le flash du jour ou le dernier podcast en un seul MP3, avec le nom à lui donner."""
+    def download(self, kind: str, subtitled: bool = False) -> tuple[Path, str] | None:
+        """Le flash du jour ou le dernier podcast en un seul fichier, avec le nom à lui donner :
+        un MP3, ou avec `subtitled` un MKA qui porte une piste de sous-titres."""
         with self.lock:
             segment = {"news": self._todays_flash, "podcast": self._latest_podcast}.get(kind, lambda: None)()
         if segment is None:
@@ -570,14 +610,22 @@ class Station:
             if part["vtt"]:
                 cues += [(offset + start, text) for start, text in read_vtt(folder / part["vtt"])]
             offset += part["duration"]
-        if cues:
+        extension = "mp3"
+        if subtitled:
+            if not cues:
+                return None
+            audio = mux_subtitles(audio, folder / "soustitre.mka", cues, offset, segment["title"], ARTISTS[kind])
+            if audio is None:
+                return None
+            extension = "mka"
+        elif cues:
             tagged = tag_audio(audio, folder / "telechargement.mp3", cues, segment["title"], ARTISTS[kind])
             audio = tagged or audio
         title = f"{datetime.fromtimestamp(segment['created']):%Y-%m-%d}"
         if kind == "podcast":
             title += " " + re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", segment["title"]).strip()
         prefix = "Flash info" if kind == "news" else "Podcast"
-        return audio, f"{prefix} {title}.mp3"
+        return audio, f"{prefix} {title}.{extension}"
 
     # --- sources du flash : celles de la configuration, puis celles ajoutées sur la page ---
     def _all_feeds(self) -> dict[str, str]:

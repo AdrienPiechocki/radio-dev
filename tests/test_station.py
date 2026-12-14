@@ -264,6 +264,24 @@ class StationTest(unittest.TestCase):
         self.assertTrue(tagged.read_bytes().endswith(b"son"))
         self.assertEqual(audio.read_bytes(), b"son")   # le fichier écouté sur la page ne change pas
 
+    def test_download_with_a_subtitle_track(self):
+        self.station.request("podcast")
+        self.work()
+        segment = self.station._latest_podcast()
+        folder = self.station.segment_dir / segment["id"]
+        (folder / "p.vtt").write_text("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nBonjour.\n", encoding="utf-8")
+        segment["parts"][0]["vtt"] = "p.vtt"
+
+        def ffmpeg(command, **_):
+            self.assertIn("00:00:01,000 -->", Path(command[command.index("-i", command.index("-i") + 1) + 1]).read_text())
+            Path(command[-1]).write_bytes(b"mka")
+
+        with mock.patch("station.subprocess.run", side_effect=ffmpeg):
+            path, name = self.station.download("podcast", subtitled=True)
+        self.assertTrue(name.endswith(".mka"))
+        self.assertEqual(path.read_bytes(), b"mka")
+        self.assertEqual(sorted(folder.glob("*.tmp.*")), [])
+
     def test_figure_report_reaches_the_page(self):
         client = create_app(self.station).test_client()
         self.assertIsNone(client.get("/api/podcast/report").get_json()["text"])
