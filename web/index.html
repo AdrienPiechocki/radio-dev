@@ -193,8 +193,8 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
                 <button id="again" class="action" hidden>🔄 Régénérer</button>
                 <a id="download-news" class="action" href="/download/news" download hidden
                    aria-label="Télécharger le flash en MP3" title="Télécharger en MP3">⬇ MP3</a>
-                <a id="download-news-mka" class="action" href="/download/news?format=mka" download hidden
-                   aria-label="Télécharger le flash avec sous-titres" title="Avec sous-titres, pour mpv ou VLC">⬇ MKA</a>
+                <a id="download-news-mp4" class="action" href="/download/news?format=mp4" download hidden
+                   aria-label="Télécharger le flash avec sous-titres" title="Avec sous-titres, pour les lecteurs vidéo">⬇ MP4</a>
             </div>
             <div id="news-info" class="note" role="status"></div>
             <details id="sources">
@@ -219,8 +219,8 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
                     <button id="listen" class="action primary">▶ Écouter</button>
                     <a class="action" href="/download/podcast" download
                        aria-label="Télécharger le podcast en MP3" title="Télécharger en MP3">⬇ MP3</a>
-                    <a class="action" href="/download/podcast?format=mka" download
-                       aria-label="Télécharger le podcast avec sous-titres" title="Avec sous-titres, pour mpv ou VLC">⬇ MKA</a>
+                    <a class="action" href="/download/podcast?format=mp4" download
+                       aria-label="Télécharger le podcast avec sous-titres" title="Avec sous-titres, pour les lecteurs vidéo">⬇ MP4</a>
                 </div>
                 <details id="report" hidden>
                     <summary>🔎 Chiffres à vérifier</summary>
@@ -583,7 +583,7 @@ async function poll() {
         flash.classList.toggle('busy', !status.flash && busy('news'));
         $('again').hidden = !status.flash;
         $('download-news').hidden = !status.flash;
-        $('download-news-mka').hidden = !status.flash;
+        $('download-news-mp4').hidden = !status.flash;
         $('again').disabled = busy('news');
         $('again').classList.toggle('busy', busy('news'));
 

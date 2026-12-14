@@ -165,25 +165,27 @@ def srt_time(seconds: float) -> str:
 
 def mux_subtitles(audio: Path, target: Path, cues: list[tuple[float, str]], end: float,
                   title: str, artist: str) -> Path | None:
-    """Le même son dans un fichier Matroska avec une vraie piste de sous-titres : mpv et VLC l'affichent,
-    ce qu'ils ne font pas avec les paroles d'un MP3."""
+    """Le même son dans une vidéo MP4 à image fixe, avec une vraie piste de sous-titres : les lecteurs
+    vidéo l'affichent, ce qu'ils ne font pas avec les paroles d'un MP3."""
     if target.is_file():
         return target
     token = uuid.uuid4().hex
-    tmp, srt = target.with_name(f"{token}.tmp.mka"), target.with_name(f"{token}.tmp.srt")
+    tmp, srt = target.with_name(f"{token}.tmp.mp4"), target.with_name(f"{token}.tmp.srt")
     # Chaque phrase reste affichée jusqu'à la suivante
     ends = [start for start, _ in cues[1:]] + [max(end, cues[-1][0] + 5)]
     try:
         srt.write_text("\n".join(f"{i}\n{srt_time(start)} --> {srt_time(stop)}\n{text}\n"
                                  for i, ((start, text), stop) in enumerate(zip(cues, ends), 1)), encoding="utf-8")
-        # L'image en pièce jointe fait ouvrir une fenêtre au lecteur, où s'affichent les sous-titres
-        cover = ["-attach", str(COVER), "-metadata:s:t", "mimetype=image/png",
-                 "-metadata:s:t", "filename=cover.png"] if COVER.is_file() else []
+        # Une vraie piste vidéo, à 2 images par seconde : certains lecteurs n'affichent rien sans elle.
+        # La durée est imposée, sinon l'image en boucle ne s'arrête pas.
         subprocess.run(
-            ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(audio), "-i", str(srt),
-             "-map", "0:a", "-map", "1", "-c:a", "copy", "-c:s", "srt", "-disposition:s:0", "default",
-             "-metadata", f"title={title}", "-metadata", f"artist={artist}", *cover, str(tmp)],
-            timeout=300, check=True,
+            ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+             "-loop", "1", "-framerate", "2", "-i", str(COVER), "-i", str(audio), "-i", str(srt),
+             "-map", "0:v", "-map", "1:a", "-map", "2", "-t", f"{end:.3f}",
+             "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-pix_fmt", "yuv420p",
+             "-c:a", "copy", "-c:s", "mov_text", "-metadata:s:s:0", "language=fra", "-disposition:s:0", "default",
+             "-metadata", f"title={title}", "-metadata", f"artist={artist}", "-movflags", "+faststart", str(tmp)],
+            timeout=600, check=True,
         )
         os.replace(tmp, target)
     except (OSError, subprocess.SubprocessError) as e:
@@ -592,7 +594,7 @@ class Station:
     # --- téléchargement ---
     def download(self, kind: str, subtitled: bool = False) -> tuple[Path, str] | None:
         """Le flash du jour ou le dernier podcast en un seul fichier, avec le nom à lui donner :
-        un MP3, ou avec `subtitled` un MKA qui porte une piste de sous-titres."""
+        un MP3, ou avec `subtitled` un MP4 qui porte une piste de sous-titres."""
         with self.lock:
             segment = {"news": self._todays_flash, "podcast": self._latest_podcast}.get(kind, lambda: None)()
         if segment is None:
@@ -614,10 +616,10 @@ class Station:
         if subtitled:
             if not cues:
                 return None
-            audio = mux_subtitles(audio, folder / "soustitre.mka", cues, offset, segment["title"], ARTISTS[kind])
+            audio = mux_subtitles(audio, folder / "soustitre.mp4", cues, offset, segment["title"], ARTISTS[kind])
             if audio is None:
                 return None
-            extension = "mka"
+            extension = "mp4"
         elif cues:
             tagged = tag_audio(audio, folder / "telechargement.mp3", cues, segment["title"], ARTISTS[kind])
             audio = tagged or audio

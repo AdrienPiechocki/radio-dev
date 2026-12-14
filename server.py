@@ -142,7 +142,7 @@ def create_app(station: Station) -> Flask:
 
     @app.get("/download/<kind>")
     def download(kind):
-        found = station.download(kind, subtitled=request.args.get("format") == "mka")
+        found = station.download(kind, subtitled=request.args.get("format") == "mp4")
         if found is None:
             abort(404)
         path, name = found

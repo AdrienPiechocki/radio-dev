@@ -273,13 +273,13 @@ class StationTest(unittest.TestCase):
         segment["parts"][0]["vtt"] = "p.vtt"
 
         def ffmpeg(command, **_):
-            self.assertIn("00:00:01,000 -->", Path(command[command.index("-i", command.index("-i") + 1) + 1]).read_text())
-            Path(command[-1]).write_bytes(b"mka")
+            self.assertIn("00:00:01,000 -->", Path(next(a for a in command if a.endswith(".srt"))).read_text())
+            Path(command[-1]).write_bytes(b"mp4")
 
         with mock.patch("station.subprocess.run", side_effect=ffmpeg):
             path, name = self.station.download("podcast", subtitled=True)
-        self.assertTrue(name.endswith(".mka"))
-        self.assertEqual(path.read_bytes(), b"mka")
+        self.assertTrue(name.endswith(".mp4"))
+        self.assertEqual(path.read_bytes(), b"mp4")
         self.assertEqual(sorted(folder.glob("*.tmp.*")), [])
 
     def test_figure_report_reaches_the_page(self):
