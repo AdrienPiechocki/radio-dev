@@ -91,11 +91,6 @@ def create_app(station: Station) -> Flask:
         except ValueError:
             abort(404)
 
-    @app.post("/api/dismiss")
-    def dismiss():
-        station.dismiss()
-        return jsonify(ok=True)
-
     @app.get("/api/status")
     def status():
         return jsonify(station.status())

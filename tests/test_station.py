@@ -103,18 +103,6 @@ class StationTest(unittest.TestCase):
         self.station.status()
         self.assertTrue(self.station.jobs.empty())
 
-    def test_proposals_once_per_slot(self):
-        self.assertEqual(self.station.proposal(), ["news", "podcast"])
-        self.station.dismiss()
-        self.assertEqual(self.station.proposal(), [])
-        self.now += 3600
-        self.assertEqual(self.station.proposal(), ["news", "podcast"])
-        self.station.request("podcast")
-        self.assertEqual(self.station.proposal(), ["news"])
-        self.work()
-        self.now += 3600
-        self.assertEqual(self.station.proposal(), ["news"])  # un podcast attend déjà
-
     def test_one_flash_per_day_played_on_demand(self):
         item = self.station.live()
         self.assertIsNone(self.station.replay_flash())
@@ -128,7 +116,6 @@ class StationTest(unittest.TestCase):
         self.assertEqual(self.station.replay_flash()["id"], flash["id"])
         self.now += 3600
         self.assertEqual(self.station.request("news"), "done_today")
-        self.assertNotIn("news", self.station.proposal())
         self.now += 86400
         self.assertIsNone(self.station.replay_flash())
         self.assertEqual(self.station.request("news"), "queued")
@@ -213,7 +200,6 @@ class StationTest(unittest.TestCase):
     def test_pc_off(self):
         self.generators.online = False
         self.station.refresh_online()
-        self.assertEqual(self.station.proposal(), [])
         self.assertEqual(self.station.request("podcast"), "offline")
         self.assertEqual(self.station.live()["type"], "music")
         self.assertTrue(self.station.jobs.empty())

@@ -66,16 +66,8 @@ h1 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: v
 .times { display: flex; justify-content: space-between; font: 0.75rem monospace; color: var(--text-dim); margin-top: 6px; }
 .controls { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 12px; }
 button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+.seek { width: 46px; height: 46px; border-radius: 50%; background: #2a2a33; font-size: 0.85rem; }
 #play { width: 70px; height: 70px; border-radius: 50%; background: var(--accent); color: var(--bg-dark); font-size: 1.6rem; }
-#proposal {
-    margin-top: 16px;
-    padding: 12px;
-    border-radius: 14px;
-    border: 1px dashed var(--accent);
-}
-#proposal p { margin-bottom: 10px; font-size: 0.9rem; }
-#proposal div { display: flex; gap: 8px; }
-#proposal button { flex: 1; padding: 8px; border-radius: 10px; background: #2a2a33; }
 input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondary); }
 .requests { display: flex; gap: 10px; margin-top: 18px; }
 .requests button {
@@ -133,18 +125,13 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
     <div class="times"><span id="elapsed">00:00</span><span id="duration">--:--</span></div>
 
     <div class="controls">
+        <button id="start" class="seek" aria-label="Revenir au début" title="Revenir au début" hidden>⏮</button>
+        <button id="back" class="seek" aria-label="Reculer de 15 secondes" title="Reculer de 15 secondes" hidden>-15</button>
         <button id="play" aria-label="Lecture ou pause">▶</button>
+        <button id="forward" class="seek" aria-label="Avancer de 15 secondes" title="Avancer de 15 secondes" hidden>+15</button>
+        <button id="end" class="seek" aria-label="Aller à la fin" title="Aller à la fin" hidden>⏭</button>
     </div>
     <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7" aria-label="Volume">
-
-    <div id="proposal" hidden>
-        <p>Envie d'un nouveau contenu ?</p>
-        <div>
-            <button data-propose="news">📰 Flash</button>
-            <button data-propose="podcast">🎙️ Podcast</button>
-            <button id="dismiss">Pas maintenant</button>
-        </div>
-    </div>
 
     <button id="live" hidden>📻 Retour au direct</button>
     <div id="player" hidden>
@@ -347,7 +334,8 @@ function refreshButton() {
         $('label').textContent = `${mode} · ${item.parts[partIndex].label}`;
     }
     $('live').hidden = !replay;
-    showProposal();
+    // L'antenne est en direct : on ne se déplace que dans un enregistrement
+    document.querySelectorAll('.seek').forEach(b => { b.hidden = !replay; });
 }
 
 function toggle(play = !wanted) {
@@ -380,14 +368,42 @@ if ('mediaSession' in navigator) {
     navigator.mediaSession.setActionHandler('pause', () => toggle(false));
 }
 
+// Fin d'un enregistrement : un podcast est marqué comme écouté, puis retour au direct
+function finish() {
+    const heard = item.type === 'podcast' ? api(`/api/podcast/heard/${item.id}`, 'POST') : Promise.resolve();
+    heard.catch(console.error).then(() => { tune(); poll(); });
+}
+
+// Position depuis le début de l'enregistrement, toutes parties confondues
+function position() {
+    return item.parts.slice(0, partIndex).reduce((sum, p) => sum + p.duration, 0) + audio.currentTime;
+}
+
+function seek(target) {
+    if (!replay || !item) return;
+    const { index, offset } = locate(Math.max(0, target));
+    if (offset >= item.parts[index].duration) {
+        audio.pause();
+        wanted = true;
+        finish();
+        return;
+    }
+    showTime(offset, item.parts[index].duration);
+    if (index === partIndex && audio.readyState > 0) {
+        audio.currentTime = offset;
+    } else {
+        partIndex = index;
+        playPart(offset);
+    }
+}
+
 audio.addEventListener('ended', () => {
     if (!item) return;
     if (partIndex + 1 < item.parts.length) {
         partIndex++;
         playPart();
     } else if (replay) {
-        const heard = item.type === 'podcast' ? api(`/api/podcast/heard/${item.id}`, 'POST') : Promise.resolve();
-        heard.catch(console.error).then(() => { tune(); poll(); });
+        finish();
     } else {
         tune(item.seq);
     }
@@ -430,13 +446,6 @@ async function ask(kind) {
     }
 }
 
-// Proposée seulement pendant l'écoute
-function showProposal() {
-    const kinds = status && wanted ? status.proposal : [];
-    $('proposal').hidden = kinds.length === 0;
-    document.querySelectorAll('[data-propose]').forEach(b => { b.hidden = !kinds.includes(b.dataset.propose); });
-}
-
 async function poll() {
     try {
         status = await api('/api/status');
@@ -464,19 +473,20 @@ async function poll() {
         for (const kind of status.queued) messages.push(`${NAMES[kind]} en attente`);
         for (const [kind, error] of Object.entries(status.errors)) messages.push(`Échec ${NAMES[kind]} : ${error}`);
         $('info').textContent = messages.join(' · ');
-        showProposal();
     } catch {
         $('info').textContent = 'Serveur injoignable.';
     }
 }
 
 $('play').addEventListener('click', () => toggle());
+$('start').addEventListener('click', () => seek(0));
+$('back').addEventListener('click', () => seek(position() - 15));
+$('forward').addEventListener('click', () => seek(position() + 15));
+$('end').addEventListener('click', () => seek(Infinity));
 $('volume').addEventListener('input', e => { audio.volume = e.target.value ** 2; });
 audio.volume = $('volume').value ** 2;
-document.querySelectorAll('[data-propose]').forEach(b => b.addEventListener('click', () => ask(b.dataset.propose)));
 document.querySelector('[data-kind="podcast"]').addEventListener('click', () => ask('podcast'));
 $('subject').addEventListener('keydown', e => { if (e.key === 'Enter') ask('podcast'); });
-$('dismiss').addEventListener('click', async () => { await api('/api/dismiss', 'POST'); poll(); });
 
 // Joue un contenu en dehors de l'antenne (flash du jour ou podcast)
 async function playOnDemand(path) {

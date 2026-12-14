@@ -20,8 +20,7 @@ feeds = [
 # (à mettre dans config.local.toml, qui n'est pas versionné)
 ollama_host = ""
 
-# Programmation
-proposal_interval = 3600     # une proposition de génération par heure
+# Génération
 generation_timeout = 1800
 
 # Réseau : par défaut le serveur n'écoute qu'en local

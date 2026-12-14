@@ -37,7 +37,6 @@ class Config:
     articles: int = 8
     lang: str = "fr"
     ollama_host: str = ""           # vide : Ollama de cette machine
-    proposal_interval: int = 3600   # une proposition de génération par créneau
     generation_timeout: int = 1800
     port: int = 8090
     allowed_hosts: tuple[str, ...] = ()
@@ -312,7 +311,7 @@ class Station:
 
     # --- persistance ---
     def _load_state(self) -> dict:
-        state = {"segments": [], "on_air": None, "seq": 0, "answered": {"slot": 0, "kinds": []}}
+        state = {"segments": [], "on_air": None, "seq": 0}
         try:
             saved = json.loads(self.state_file.read_text(encoding="utf-8"))
             state.update({k: v for k, v in saved.items() if k in state})
@@ -457,38 +456,11 @@ class Station:
                 self.state["segments"].remove(segment)
                 self._save_state()
 
-    # --- propositions ---
-    def _slot(self) -> int:
-        return int(self.clock() // self.config.proposal_interval)
-
-    def _possible(self, kind: str) -> bool:
-        if not self.online or kind in self.pending:
-            return False
-        return self._todays_flash() is None if kind == "news" else not self._waiting_podcasts()
-
-    def proposal(self) -> list[str]:
-        with self.lock:
-            answered = self.state["answered"]
-            done = answered["kinds"] if answered["slot"] == self._slot() else []
-            return [k for k in KINDS if k not in done and self._possible(k)]
-
-    def _answer(self, kinds) -> None:
-        slot = self._slot()
-        if self.state["answered"]["slot"] != slot:
-            self.state["answered"] = {"slot": slot, "kinds": []}
-        self.state["answered"]["kinds"] = sorted({*self.state["answered"]["kinds"], *kinds})
-        self._save_state()
-
-    def dismiss(self) -> None:
-        with self.lock:
-            self._answer(KINDS)
-
     # --- génération : uniquement sur demande ---
     def request(self, kind: str, subject: str = "", theme: str = "") -> str:
         if kind not in KINDS:
             raise ValueError(f"Type inconnu : {kind}")
         with self.lock:
-            self._answer([kind])
             if kind in self.pending:
                 return "queued"
             if kind == "news" and self._todays_flash():
@@ -527,7 +499,6 @@ class Station:
                 "flash": self._todays_flash() is not None,
                 "podcast": {k: latest[k] for k in ("id", "title", "heard")} if latest else None,
                 "subject": (self.subject or self.theme) if preparing else "",
-                "proposal": self.proposal(),
             }
 
     def run_job(self, kind: str) -> None:

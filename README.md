@@ -17,7 +17,7 @@ radio-web/
 
 - **Faux direct :** l'antenne avance avec l'horloge. Tu arrives au milieu d'un morceau, et après une pause tu reviens au direct.
 - Rien n'est calculé ni envoyé quand personne n'écoute.
-- **Aucune génération automatique.** Toutes les heures, la page propose un flash ou un podcast ; les boutons permettent aussi d'en demander.
+- **Aucune génération automatique.** Un flash ou un podcast n'est généré que si tu le demandes avec son bouton.
 - **Un flash info par jour** (météo puis actualités), lancé par son bouton et réécoutable toute la journée.
 - L'antenne ne diffuse que de la musique : rien d'autre ne démarre sans que tu le demandes.
 - Pour le prochain podcast, tu peux choisir un thème dans la liste (l'IA trouve le sujet) ou taper un sujet précis, qui sert tel quel de titre. Sinon, le thème est tiré au hasard.
