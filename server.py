@@ -136,6 +136,14 @@ def create_app(station: Station) -> Flask:
     def status():
         return jsonify(station.status())
 
+    @app.get("/download/<kind>")
+    def download(kind):
+        found = station.download(kind)
+        if found is None:
+            abort(404)
+        path, name = found
+        return send_file(path, as_attachment=True, download_name=name)
+
     @app.get("/media/segment/<segment_id>/<name>")
     def segment(segment_id, name):
         if not name.endswith((".mp3", ".vtt")):

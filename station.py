@@ -5,6 +5,7 @@ import logging
 import os
 import queue
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -77,6 +78,27 @@ def audio_duration(path: Path) -> float:
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         log.warning(f"Durée illisible pour {path.name} : {e}")
         return 0.0
+
+
+def join_audio(files: list[Path], target: Path) -> Path | None:
+    """Met les fichiers bout à bout, une seule fois : le résultat reste à côté d'eux."""
+    if target.is_file():
+        return target
+    # Fichier temporaire : deux téléchargements simultanés ne se gênent pas
+    tmp = target.with_name(f"{uuid.uuid4().hex}.tmp.mp3")
+    inputs = [arg for f in files for arg in ("-i", str(f))]
+    try:
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *inputs,
+             "-filter_complex", f"concat=n={len(files)}:v=0:a=1", "-ar", "44100", "-b:a", "128k", str(tmp)],
+            timeout=300, check=True,
+        )
+        os.replace(tmp, target)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning(f"Assemblage impossible : {e}")
+        tmp.unlink(missing_ok=True)
+        return None
+    return target
 
 
 # ---------------------------
@@ -457,6 +479,26 @@ class Station:
             if segment and segment["kind"] == "podcast":
                 segment["heard"] = True
                 self._save_state()
+
+    # --- téléchargement ---
+    def download(self, kind: str) -> tuple[Path, str] | None:
+        """Le flash du jour ou le dernier podcast en un seul MP3, avec le nom à lui donner."""
+        with self.lock:
+            segment = {"news": self._todays_flash, "podcast": self._latest_podcast}.get(kind, lambda: None)()
+        if segment is None:
+            return None
+        folder = self.segment_dir / segment["id"]
+        files = [folder / p["audio"] for p in segment["parts"]]
+        if not all(f.is_file() for f in files):
+            return None
+        audio = files[0] if len(files) == 1 else join_audio(files, folder / "complet.mp3")
+        if audio is None:
+            return None
+        title = f"{datetime.fromtimestamp(segment['created']):%Y-%m-%d}"
+        if kind == "podcast":
+            title += " " + re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", segment["title"]).strip()
+        prefix = "Flash info" if kind == "news" else "Podcast"
+        return audio, f"{prefix} {title}.mp3"
 
     # --- sources du flash : celles de la configuration, puis celles ajoutées sur la page ---
     def _all_feeds(self) -> dict[str, str]:

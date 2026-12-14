@@ -177,6 +177,34 @@ class StationTest(unittest.TestCase):
         self.assertEqual(self.station.request("news"), "queued")
         self.assertEqual(list(self.station.segment_dir.iterdir()), [])
 
+    def test_download_the_mp3(self):
+        client = create_app(self.station).test_client()
+        for kind in ("news", "podcast", "x"):
+            self.assertEqual(client.get(f"/download/{kind}").status_code, 404, kind)
+        self.station.request("news")
+        self.station.request("podcast")
+        self.work()
+        for kind, name in (("news", "Flash info 2027-01-15.mp3"), ("podcast", "Podcast 2027-01-15 podcast.mp3")):
+            response = client.get(f"/download/{kind}")
+            self.assertEqual((response.status_code, response.data), (200, b"0123456789"))
+            self.assertIn("attachment", response.headers["Content-Disposition"])
+            self.assertIn(name, response.headers["Content-Disposition"])
+            response.close()
+
+    def test_weather_and_news_are_joined_once(self):
+        self.station.request("news")
+        self.work()
+        segment = self.station.state["segments"][0]
+        folder = self.station.segment_dir / segment["id"]
+        (folder / "weather.mp3").write_bytes(b"meteo")
+        segment["parts"].insert(0, {"label": "Météo", "audio": "weather.mp3", "vtt": None, "duration": 10.0})
+        ffmpeg = lambda command, **_: Path(command[-1]).write_bytes(b"complet")
+        with mock.patch("subprocess.run", side_effect=ffmpeg) as run:
+            for _ in range(2):
+                path, _name = self.station.download("news")
+                self.assertEqual(path.read_bytes(), b"complet")
+        self.assertEqual(run.call_count, 1)
+
     def test_podcast_never_airs_by_itself(self):
         item = self.station.current()
         self.station.request("podcast")

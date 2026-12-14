@@ -102,7 +102,11 @@ h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: 
 .row { display: flex; gap: 8px; }
 .action { padding: 12px; border-radius: 12px; border: 1px solid var(--line); }
 .row .action:first-child { flex: 1; min-width: 0; }
+#news .row { flex-wrap: wrap; }
+#news .row .action { flex: 1; }
+#news .row #flash { flex-basis: 100%; }
 .action.primary { background: var(--accent); border-color: var(--accent); color: var(--bg-dark); font-weight: 600; }
+a.action { background: var(--button-bg); text-align: center; text-decoration: none; color: inherit; white-space: nowrap; }
 .action.busy { background: var(--button-bg); border-color: var(--secondary); color: var(--secondary); opacity: 1; }
 .note { font-size: 0.8rem; color: var(--text-dim); }
 .note:empty { display: none; }
@@ -184,6 +188,8 @@ h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: 
             <div class="row">
                 <button id="flash" class="action primary">📰 Flash du jour</button>
                 <button id="again" class="action" hidden>🔄 Régénérer</button>
+                <a id="download-news" class="action" href="/download/news" download hidden
+                   aria-label="Télécharger le flash en MP3" title="Télécharger en MP3">⬇ MP3</a>
             </div>
             <div id="news-info" class="note" role="status"></div>
             <details id="sources">
@@ -204,7 +210,11 @@ h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: 
             <div id="player" hidden>
                 <h2 id="podcast-state">À écouter</h2>
                 <div id="podcast-title"></div>
-                <button id="listen" class="action primary">▶ Écouter</button>
+                <div class="row">
+                    <button id="listen" class="action primary">▶ Écouter</button>
+                    <a class="action" href="/download/podcast" download
+                       aria-label="Télécharger le podcast en MP3" title="Télécharger en MP3">⬇ MP3</a>
+                </div>
             </div>
             <h2>Nouveau podcast</h2>
             <select id="theme" aria-label="Thème du prochain podcast">
@@ -543,6 +553,7 @@ async function poll() {
         flash.textContent = status.flash ? '▶ Écouter le flash du jour' : '📰 Générer le flash du jour';
         flash.classList.toggle('busy', !status.flash && busy('news'));
         $('again').hidden = !status.flash;
+        $('download-news').hidden = !status.flash;
         $('again').disabled = busy('news');
         $('again').classList.toggle('busy', busy('news'));
 
