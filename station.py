@@ -355,9 +355,6 @@ class Station:
         return next((s for s in reversed(self.state["segments"])
                      if s["kind"] == "news" and datetime.fromtimestamp(s["created"]).date() == today), None)
 
-    def _waiting_podcasts(self) -> list[dict]:
-        return [s for s in self.state["segments"] if s["kind"] == "podcast" and not s["heard"]]
-
     def _segment_item(self, segment: dict) -> dict:
         base = f"/media/segment/{segment['id']}"
         parts = []
@@ -461,14 +458,6 @@ class Station:
                 segment["heard"] = True
                 self._save_state()
 
-    def discard_podcast(self, segment_id: str) -> None:
-        with self.lock:
-            segment = self._segment(segment_id)
-            if segment and segment["kind"] == "podcast":
-                shutil.rmtree(self.segment_dir / segment_id, ignore_errors=True)
-                self.state["segments"].remove(segment)
-                self._save_state()
-
     # --- sources du flash : celles de la configuration, puis celles ajoutées sur la page ---
     def _all_feeds(self) -> dict[str, str]:
         return {**self.state["feeds_added"], **self.config.feeds}
@@ -534,8 +523,6 @@ class Station:
                 return "queued"
             if kind == "news" and self._todays_flash() and not again:
                 return "done_today"
-            if kind == "podcast" and self._waiting_podcasts():
-                return "already_waiting"   # un seul podcast à la fois
             if not self.online:
                 return "offline"
             self.errors.pop(kind, None)

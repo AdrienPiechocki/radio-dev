@@ -122,11 +122,6 @@ def create_app(station: Station) -> Flask:
         station.podcast_heard(segment_id)
         return jsonify(ok=True)
 
-    @app.post("/api/podcast/discard/<segment_id>")
-    def podcast_discard(segment_id):
-        station.discard_podcast(segment_id)
-        return jsonify(ok=True)
-
     @app.post("/api/request/<kind>")
     def ask(kind):
         try:

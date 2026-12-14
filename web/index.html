@@ -204,10 +204,7 @@ h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: 
             <div id="player" hidden>
                 <h2 id="podcast-state">À écouter</h2>
                 <div id="podcast-title"></div>
-                <div class="row">
-                    <button id="listen" class="action primary">▶ Écouter</button>
-                    <button id="discard" class="action" aria-label="Supprimer ce podcast">🗑️ Supprimer</button>
-                </div>
+                <button id="listen" class="action primary">▶ Écouter</button>
             </div>
             <h2>Nouveau podcast</h2>
             <select id="theme" aria-label="Thème du prochain podcast">
@@ -518,8 +515,7 @@ async function ask(kind, again = false) {
         const { result } = await api(`/api/request/${kind}`, 'POST', choice);
         if (kind === 'podcast' && result === 'queued') $('subject').value = '';
         const messages = { offline: 'PC éteint : impossible de générer pour le moment.',
-                           done_today: 'Le flash du jour existe déjà.',
-                           already_waiting: "Écoute ou supprime d'abord le podcast qui attend." };
+                           done_today: 'Le flash du jour existe déjà.' };
         await poll();
         if (messages[result]) $(`${PANELS[kind]}-info`).textContent = messages[result];
     } catch (e) {
@@ -551,20 +547,17 @@ async function poll() {
         $('again').classList.toggle('busy', busy('news'));
 
         const ready = status.podcast;
-        const waiting = ready !== null && !ready.heard;
-        $('create').disabled = busy('podcast') || waiting;
+        $('create').disabled = busy('podcast');
         $('create').classList.toggle('busy', busy('podcast'));
         $('player').hidden = !ready;
         if (ready) {
             $('podcast-state').textContent = ready.heard ? 'Dernier podcast' : 'À écouter';
             $('podcast-title').textContent = ready.title;
             $('listen').textContent = ready.heard ? '🔁 Réécouter' : '▶ Écouter';
-            $('discard').hidden = ready.heard;
         }
 
         $('news-info').textContent = progress('news');
-        $('podcasts-info').textContent = progress('podcast')
-            || (waiting ? "Pour en générer un autre, écoute ou supprime d'abord celui-ci." : '');
+        $('podcasts-info').textContent = progress('podcast');
         $('tab-news').classList.toggle('dot', busy('news'));
         $('tab-podcasts').classList.toggle('dot', busy('podcast'));
 
@@ -611,12 +604,6 @@ $('flash').addEventListener('click', () => status?.flash ? playOnDemand('/api/fl
 $('listen').addEventListener('click', () => playOnDemand('/api/podcast'));
 $('again').addEventListener('click', () => ask('news', true));
 $('music').addEventListener('click', () => { wanted = true; load(); });
-$('discard').addEventListener('click', async () => {
-    if (!status?.podcast || !confirm('Supprimer ce podcast sans l\'écouter ?')) return;
-    if (replay && item?.id === status.podcast.id) load();
-    await api(`/api/podcast/discard/${status.podcast.id}`, 'POST');
-    poll();
-});
 
 async function loadThemes() {
     const themes = await api('/api/themes');

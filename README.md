@@ -25,7 +25,7 @@ radio-web/
 - Seule la musique s'enchaîne : rien d'autre ne démarre sans que tu le demandes.
 - Pour le prochain podcast, tu peux choisir un thème dans la liste (l'IA trouve le sujet) ou taper un sujet précis, qui sert tel quel de titre. Sinon, le thème est tiré au hasard.
 - **Le podcast ne passe jamais tout seul :** un bouton le lance, puis on revient à la musique. Il reste réécoutable jusqu'au suivant.
-- Un seul podcast à la fois : pas de nouvelle génération tant qu'un autre se prépare ou n'a pas été écouté (ou supprimé).
+- Un seul podcast gardé : on peut en générer un nouveau à tout moment, il remplace le précédent, écouté ou non.
 
 ## Raspberry Pi pour la radio, PC pour l'IA
 

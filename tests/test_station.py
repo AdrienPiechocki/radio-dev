@@ -185,13 +185,12 @@ class StationTest(unittest.TestCase):
             item = self.listen(item)
             self.assertEqual(item["type"], "music")
 
-    def test_podcast_on_demand_one_at_a_time(self):
+    def test_new_podcast_replaces_the_previous_one(self):
         self.assertIsNone(self.station.play_podcast())
         self.assertEqual(self.station.request("podcast"), "queued")
         self.assertEqual(self.station.request("podcast"), "queued")    # déjà en préparation
         self.assertEqual(self.station.jobs.qsize(), 1)
         self.work()
-        self.assertEqual(self.station.request("podcast"), "already_waiting")
         first = self.station.play_podcast()
         self.assertEqual(first["type"], "podcast")
         self.assertFalse(self.station.status()["podcast"]["heard"])    # lancé n'est pas écouté
@@ -199,15 +198,12 @@ class StationTest(unittest.TestCase):
         self.assertEqual(self.station.play_podcast()["id"], first["id"])   # réécoutable
         self.assertEqual(self.station.request("podcast"), "queued")
         self.work()
-        self.assertEqual(len(list(self.station.segment_dir.glob("*-podcast-*"))), 1)
-
-    def test_discard_unheard_podcast(self):
-        self.station.request("podcast")
+        second = self.station.play_podcast()
+        self.assertNotEqual(second["id"], first["id"])
+        self.assertEqual(self.station.request("podcast"), "queued")    # même sans avoir écouté
         self.work()
-        self.station.discard_podcast(self.station.play_podcast()["id"])
-        self.assertIsNone(self.station.status()["podcast"])
-        self.assertEqual(list(self.station.segment_dir.iterdir()), [])
-        self.assertEqual(self.station.request("podcast"), "queued")
+        self.assertNotEqual(self.station.play_podcast()["id"], second["id"])
+        self.assertEqual(len(list(self.station.segment_dir.glob("*-podcast-*"))), 1)
 
     def test_subject_and_theme_reach_the_generator(self):
         client = create_app(self.station).test_client()
@@ -222,7 +218,6 @@ class StationTest(unittest.TestCase):
             self.assertEqual(self.station.status()["subject"], shown)
             self.work()
             self.assertEqual(self.generators.choice, expected)
-            self.station.discard_podcast(self.station.play_podcast()["id"])
 
     def test_web_app_files(self):
         client = create_app(self.station).test_client()
