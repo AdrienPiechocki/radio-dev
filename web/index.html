@@ -11,32 +11,48 @@
 :root {
     --bg-dark: #0f0f12;
     --card-bg: #1a1a20;
+    --field-bg: #24242c;
+    --button-bg: #2a2a33;
+    --line: rgba(255,255,255,0.08);
     --accent: #bb86fc;
     --secondary: #03dac6;
     --text-dim: #a0a0a0;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
 body {
     font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     background: radial-gradient(circle at 20% 30%, #251a3a 0%, var(--bg-dark) 70%) fixed var(--bg-dark);
     color: #fff;
     display: flex;
-    align-items: center;
     justify-content: center;
+    align-items: flex-start;    /* la page ne saute pas quand on change d'onglet */
     min-height: 100vh;
     padding: 16px;
 }
-main {
+main { width: 100%; max-width: 460px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.card {
     background: var(--card-bg);
     border: 1px solid rgba(255,255,255,0.05);
     border-radius: 24px;
     box-shadow: 0 20px 50px rgba(0,0,0,0.5);
-    padding: 28px;
-    width: 100%;
-    max-width: 460px;
-    text-align: center;
+    padding: 22px;
 }
-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+button, input, select { font: inherit; color: inherit; }
+button { border: 0; cursor: pointer; background: var(--button-bg); }
+button:disabled { opacity: 0.45; cursor: default; }
+input:not([type=range], [type=checkbox]), select {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--field-bg);
+    border: 1px solid var(--line);
+}
+
+/* --- Lecteur --- */
+#now { text-align: center; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
 h1 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: var(--text-dim); }
 #label {
     font-size: 0.75rem;
@@ -47,155 +63,167 @@ h1 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: v
     border-radius: 20px;
 }
 .art {
-    width: min(240px, 60vw);
+    width: min(200px, 50vw);
     aspect-ratio: 1;
-    margin: 0 auto 20px;
+    margin: 0 auto 16px;
     border-radius: 18px;
-    background: #24242c;
+    background: var(--field-bg);
     display: grid;
     place-items: center;
     font-size: 4rem;
     overflow: hidden;
 }
 .art img { width: 100%; height: 100%; object-fit: cover; }
-[hidden] { display: none !important; }
-#title { font-size: 1.3rem; font-weight: 600; }
+#title { font-size: 1.25rem; font-weight: 600; }
 #artist { color: var(--text-dim); margin-top: 4px; min-height: 1.2em; }
-.bar { height: 6px; background: #333; border-radius: 3px; margin-top: 18px; overflow: hidden; }
+.bar { height: 6px; background: #333; border-radius: 3px; margin-top: 14px; overflow: hidden; }
 #fill { height: 100%; width: 0; background: var(--accent); }
 .times { display: flex; justify-content: space-between; font: 0.75rem monospace; color: var(--text-dim); margin-top: 6px; }
-.controls { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 12px; }
-button { font: inherit; color: inherit; border: 0; cursor: pointer; }
-.seek { width: 46px; height: 46px; border-radius: 50%; background: #2a2a33; font-size: 0.85rem; }
+.controls { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 8px; }
+.seek { width: 46px; height: 46px; border-radius: 50%; font-size: 0.85rem; }
 #play { width: 70px; height: 70px; border-radius: 50%; background: var(--accent); color: var(--bg-dark); font-size: 1.6rem; }
-input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondary); }
-.requests { display: flex; gap: 10px; margin-top: 18px; }
-.requests button {
-    flex: 1;
-    padding: 10px;
-    border-radius: 12px;
-    background: #2a2a33;
-    border: 1px solid rgba(255,255,255,0.08);
-}
-.requests #again { flex: 0 0 auto; padding: 10px 14px; }
-.requests button:disabled { opacity: 0.45; cursor: default; }
-#music, #player { width: 100%; margin-top: 12px; }
-#music { padding: 8px; border-radius: 12px; background: #2a2a33; }
-#player { display: flex; gap: 8px; }
-#player button { border-radius: 12px; padding: 12px; }
-#listen { flex: 1; background: var(--accent); color: var(--bg-dark); font-weight: 600; }
-#discard { background: #2a2a33; }
-#theme, #subject {
-    width: 100%;
-    margin-top: 12px;
-    padding: 10px 12px;
-    border-radius: 12px;
-    background: #24242c;
-    border: 1px solid rgba(255,255,255,0.08);
-    color: inherit;
-    font: inherit;
-}
-#library, #sources { margin-top: 12px; border-radius: 12px; background: #24242c; border: 1px solid rgba(255,255,255,0.08); text-align: left; }
-#library summary, #sources summary { padding: 10px 12px; cursor: pointer; }
-#search { display: block; width: calc(100% - 24px); margin: 4px 12px 8px; padding: 8px 10px; border-radius: 8px; background: #1a1a20; border: 1px solid rgba(255,255,255,0.08); color: inherit; font: inherit; font-size: 0.85rem; }
-#tracks { max-height: 260px; overflow-y: auto; padding: 0 6px 6px; }
+.volume { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 12px; font-size: 0.85rem; }
+.volume input { width: 180px; accent-color: var(--secondary); }
+#music { margin-top: 12px; padding: 8px 16px; border-radius: 20px; font-size: 0.85rem; }
+#info { font-size: 0.8rem; color: var(--text-dim); margin-top: 10px; }
+#subtitles { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); line-height: 1.5; color: var(--secondary); min-height: 4.5em; }
+#subtitles:not(.shown) { display: none; }
+
+/* --- Onglets --- */
+#tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--bg-dark); }
+#tabs button { position: relative; padding: 9px 4px; border-radius: 10px; background: none; color: var(--text-dim); font-size: 0.9rem; }
+#tabs button[aria-selected=true] { background: var(--button-bg); color: #fff; font-weight: 600; }
+/* Point : génération en cours, ou podcast à écouter */
+#tabs button.dot::after { content: ''; position: absolute; top: 5px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--secondary); }
+[role=tabpanel] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 16px; }
+h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); }
+.row { display: flex; gap: 8px; }
+.action { padding: 12px; border-radius: 12px; border: 1px solid var(--line); }
+.row .action:first-child { flex: 1; min-width: 0; }
+.action.primary { background: var(--accent); border-color: var(--accent); color: var(--bg-dark); font-weight: 600; }
+.action.busy { background: var(--button-bg); border-color: var(--secondary); color: var(--secondary); opacity: 1; }
+.note { font-size: 0.8rem; color: var(--text-dim); }
+.note:empty { display: none; }
+
+/* --- Musique --- */
+#tracks { max-height: 320px; overflow-y: auto; }
 #tracks button { display: block; width: 100%; text-align: left; background: none; padding: 6px; border-radius: 8px; font-size: 0.85rem; overflow-wrap: anywhere; }
-#tracks button:hover { background: #2a2a33; }
+#tracks button:hover { background: var(--button-bg); }
 #tracks button.current { color: var(--secondary); }
 #tracks small { display: block; color: var(--text-dim); }
 #tracks p { padding: 6px; font-size: 0.8rem; color: var(--text-dim); }
+
+/* --- Flash info --- */
+#sources { border-radius: 12px; border: 1px solid var(--line); }
+#sources summary { padding: 10px 12px; cursor: pointer; }
 #feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 4px 12px; }
 #feeds .feed { display: flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 #feeds .feed button { background: none; color: var(--text-dim); padding: 4px 8px; }
 #feeds label { flex: 1; display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.85rem; cursor: pointer; }
 #feeds input { accent-color: var(--secondary); }
-#add-feed { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
-#add-feed input { flex: 1 1 100%; min-width: 0; padding: 8px 10px; border-radius: 8px; background: #1a1a20; border: 1px solid rgba(255,255,255,0.08); color: inherit; font: inherit; font-size: 0.85rem; }
+#add-feed { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px; font-size: 0.85rem; }
+#add-feed input#feed-url { flex: 1 1 100%; }
 #add-feed input#feed-name { flex: 1 1 0; }
-#add-feed button { padding: 8px 14px; border-radius: 8px; background: #2a2a33; font-size: 0.85rem; }
-#add-feed button:disabled { opacity: 0.45; }
-#feed-error { color: #ff8a80 !important; }
-#sources p { padding: 4px 12px 10px; font-size: 0.75rem; color: var(--text-dim); }
-.requests button.busy { color: var(--secondary); border-color: var(--secondary); }
-#info { font-size: 0.8rem; color: var(--text-dim); margin-top: 12px; min-height: 1.2em; }
-#subtitles {
-    min-height: 4.5em;
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid rgba(255,255,255,0.05);
-    line-height: 1.5;
-    color: var(--secondary);
-}
+#add-feed button { padding: 8px 14px; border-radius: 12px; }
+#feed-error, #sources-note { padding: 0 12px 10px; }
+#feed-error { color: #ff8a80; }
+
+/* --- Podcast --- */
+#player { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+#podcast-title { overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
 <main>
-    <header>
-        <h1>Radio DEV</h1>
-        <div id="label">En pause</div>
-    </header>
+    <section id="now" class="card" aria-label="Lecteur">
+        <header>
+            <h1>Radio DEV</h1>
+            <div id="label">En pause</div>
+        </header>
 
-    <div class="art">
-        <img id="cover" alt="" hidden>
-        <span id="emoji">📻</span>
+        <div class="art">
+            <img id="cover" alt="" hidden>
+            <span id="emoji">📻</span>
+        </div>
+
+        <div id="title">Appuie sur lecture</div>
+        <div id="artist"></div>
+
+        <div class="bar"><div id="fill"></div></div>
+        <div class="times"><span id="elapsed">00:00</span><span id="duration">--:--</span></div>
+
+        <div class="controls">
+            <button id="start" class="seek" aria-label="Revenir au début" title="Revenir au début">⏮</button>
+            <button id="back" class="seek" aria-label="Reculer de 15 secondes" title="Reculer de 15 secondes">-15</button>
+            <button id="play" aria-label="Lecture ou pause">▶</button>
+            <button id="forward" class="seek" aria-label="Avancer de 15 secondes" title="Avancer de 15 secondes">+15</button>
+            <button id="end" class="seek" aria-label="Aller à la fin" title="Aller à la fin">⏭</button>
+        </div>
+        <label class="volume">🔊 <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7" aria-label="Volume"></label>
+
+        <button id="music" hidden>🎵 Retour à la musique</button>
+        <div id="info"></div>
+        <div id="subtitles"></div>
+    </section>
+
+    <div class="card">
+        <nav id="tabs" role="tablist">
+            <button role="tab" id="tab-library" aria-controls="library">🎵 Musique</button>
+            <button role="tab" id="tab-news" aria-controls="news">📰 Flash info</button>
+            <button role="tab" id="tab-podcasts" aria-controls="podcasts">🎙️ Podcast</button>
+        </nav>
+
+        <section id="library" role="tabpanel" aria-labelledby="tab-library" hidden>
+            <input id="search" type="search" placeholder="Chercher un titre, un artiste, un album" aria-label="Chercher un morceau">
+            <div id="tracks"></div>
+        </section>
+
+        <section id="news" role="tabpanel" aria-labelledby="tab-news" hidden>
+            <div class="row">
+                <button id="flash" class="action primary">📰 Flash du jour</button>
+                <button id="again" class="action" hidden>🔄 Régénérer</button>
+            </div>
+            <div id="news-info" class="note" role="status"></div>
+            <details id="sources">
+                <summary>Sources du flash <span id="count"></span></summary>
+                <div id="feeds"></div>
+                <form id="add-feed">
+                    <input id="feed-url" type="url" maxlength="500" required placeholder="Adresse d'un flux RSS"
+                           aria-label="Adresse du flux RSS à ajouter">
+                    <input id="feed-name" type="text" maxlength="60" placeholder="Nom (facultatif)" aria-label="Nom du flux">
+                    <button>Ajouter</button>
+                </form>
+                <p id="feed-error" class="note" role="alert" hidden></p>
+                <p id="sources-note" class="note">Au moins une source doit rester cochée.</p>
+            </details>
+        </section>
+
+        <section id="podcasts" role="tabpanel" aria-labelledby="tab-podcasts" hidden>
+            <div id="player" hidden>
+                <h2 id="podcast-state">À écouter</h2>
+                <div id="podcast-title"></div>
+                <div class="row">
+                    <button id="listen" class="action primary">▶ Écouter</button>
+                    <button id="discard" class="action" aria-label="Supprimer ce podcast">🗑️ Supprimer</button>
+                </div>
+            </div>
+            <h2>Nouveau podcast</h2>
+            <select id="theme" aria-label="Thème du prochain podcast">
+                <option value="">Thème au hasard</option>
+            </select>
+            <input id="subject" type="text" maxlength="150" placeholder="ou un sujet précis (facultatif)"
+                   aria-label="Sujet précis du prochain podcast" enterkeyhint="go">
+            <button id="create" class="action">🎙️ Générer le podcast</button>
+            <div id="podcasts-info" class="note" role="status"></div>
+        </section>
     </div>
-
-    <div id="title">Appuie sur lecture</div>
-    <div id="artist"></div>
-
-    <div class="bar"><div id="fill"></div></div>
-    <div class="times"><span id="elapsed">00:00</span><span id="duration">--:--</span></div>
-
-    <div class="controls">
-        <button id="start" class="seek" aria-label="Revenir au début" title="Revenir au début">⏮</button>
-        <button id="back" class="seek" aria-label="Reculer de 15 secondes" title="Reculer de 15 secondes">-15</button>
-        <button id="play" aria-label="Lecture ou pause">▶</button>
-        <button id="forward" class="seek" aria-label="Avancer de 15 secondes" title="Avancer de 15 secondes">+15</button>
-        <button id="end" class="seek" aria-label="Aller à la fin" title="Aller à la fin">⏭</button>
-    </div>
-    <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7" aria-label="Volume">
-
-    <button id="music" hidden>📻 Retour à la musique</button>
-    <div id="player" hidden>
-        <button id="listen"></button>
-        <button id="discard" aria-label="Supprimer ce podcast">🗑️</button>
-    </div>
-    <details id="library">
-        <summary>Choisir la musique</summary>
-        <input id="search" type="search" placeholder="Chercher un titre, un artiste, un album" aria-label="Chercher un morceau">
-        <div id="tracks"></div>
-    </details>
-    <details id="sources">
-        <summary>Sources du flash <span id="count"></span></summary>
-        <div id="feeds"></div>
-        <form id="add-feed">
-            <input id="feed-url" type="url" maxlength="500" required placeholder="Adresse d'un flux RSS"
-                   aria-label="Adresse du flux RSS à ajouter">
-            <input id="feed-name" type="text" maxlength="60" placeholder="Nom (facultatif)" aria-label="Nom du flux">
-            <button>Ajouter</button>
-        </form>
-        <p id="feed-error" role="alert" hidden></p>
-        <p id="sources-note">Au moins une source doit rester cochée.</p>
-    </details>
-    <select id="theme" aria-label="Thème du prochain podcast">
-        <option value="">Thème au hasard</option>
-    </select>
-    <input id="subject" type="text" maxlength="150" placeholder="ou un sujet précis (facultatif)"
-           aria-label="Sujet précis du prochain podcast" enterkeyhint="go">
-    <div class="requests">
-        <button id="flash">📰 Flash du jour</button>
-        <button id="again" aria-label="Régénérer le flash du jour" title="Régénérer le flash du jour" hidden>🔄</button>
-        <button data-kind="podcast">🎙️ Nouveau podcast</button>
-    </div>
-    <div id="info"></div>
-    <div id="subtitles"></div>
     <audio id="audio"></audio>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const NAMES = { news: 'flash info', podcast: 'podcast' };
+const PANELS = { news: 'news', podcast: 'podcasts' };   // type de génération -> onglet
 const BLOCKED = 'Lecture automatique bloquée par le navigateur : touche la page pour écouter.';
 
 let item = null;       // ce qui est chargé : un morceau, le flash ou le podcast
@@ -235,6 +263,7 @@ async function load(after = null) {
     replay = false;
     item = null;
     audio.pause();
+    $('subtitles').classList.remove('shown');
     try {
         const next = await api(`/api/current${after ? `?after=${after}` : ''}`, 'POST');
         if (mine !== ticket) return;
@@ -294,6 +323,7 @@ async function playPart(offset = 0) {
     const part = item.parts[partIndex];
     cues = [];
     $('subtitles').textContent = '';
+    $('subtitles').classList.toggle('shown', !!part.vtt);
     showMetadata();
     updateMediaSession();
     refreshButton();
@@ -479,11 +509,22 @@ async function ask(kind, again = false) {
                            done_today: 'Le flash du jour existe déjà.',
                            already_waiting: "Écoute ou supprime d'abord le podcast qui attend." };
         await poll();
-        if (messages[result]) $('info').textContent = messages[result];
+        if (messages[result]) $(`${PANELS[kind]}-info`).textContent = messages[result];
     } catch (e) {
         console.error(e);
         $('info').textContent = 'Serveur injoignable.';
     }
+}
+
+// Où en est la génération demandée, à afficher dans son onglet
+function progress(kind) {
+    if (status.running === kind) {
+        const subject = kind === 'podcast' && status.subject ? ` « ${status.subject} »` : '';
+        return `Génération en cours${subject}…`;
+    }
+    if (status.queued.includes(kind)) return 'En attente de la génération en cours…';
+    if (status.errors[kind]) return `Échec : ${status.errors[kind]}`;
+    return '';
 }
 
 async function poll() {
@@ -492,33 +533,36 @@ async function poll() {
         const busy = kind => status.running === kind || status.queued.includes(kind);
         const flash = $('flash');
         flash.textContent = status.flash ? '▶ Écouter le flash du jour' : '📰 Générer le flash du jour';
-        flash.classList.toggle('busy', busy('news'));
+        flash.classList.toggle('busy', !status.flash && busy('news'));
         $('again').hidden = !status.flash;
         $('again').disabled = busy('news');
         $('again').classList.toggle('busy', busy('news'));
-        const podcast = document.querySelector('[data-kind="podcast"]');
-        podcast.classList.toggle('busy', busy('podcast'));
+
         const ready = status.podcast;
-        podcast.disabled = busy('podcast') || (ready !== null && !ready.heard);
+        const waiting = ready !== null && !ready.heard;
+        $('create').disabled = busy('podcast') || waiting;
+        $('create').classList.toggle('busy', busy('podcast'));
         $('player').hidden = !ready;
         if (ready) {
-            $('listen').textContent = `${ready.heard ? '🔁 Réécouter' : '▶ Écouter'} : ${ready.title}`;
+            $('podcast-state').textContent = ready.heard ? 'Dernier podcast' : 'À écouter';
+            $('podcast-title').textContent = ready.title;
+            $('listen').textContent = ready.heard ? '🔁 Réécouter' : '▶ Écouter';
             $('discard').hidden = ready.heard;
         }
 
+        $('news-info').textContent = progress('news');
+        $('podcasts-info').textContent = progress('podcast')
+            || (waiting ? "Pour en générer un autre, écoute ou supprime d'abord celui-ci." : '');
+        $('tab-news').classList.toggle('dot', busy('news'));
+        $('tab-podcasts').classList.toggle('dot', busy('podcast') || waiting);
+
         $('sources-note').textContent = status.flash
-            ? "Ce choix servira au prochain flash : 🔄 pour refaire celui du jour."
+            ? 'Ce choix servira au prochain flash : « Régénérer » refait celui du jour.'
             : 'Au moins une source doit rester cochée.';
 
         const messages = [];
         if (blocked) messages.push(BLOCKED);
-        if (!status.online) messages.push('PC éteint');
-        const subject = status.subject ? ` « ${status.subject} »` : '';
-        if (status.running) {
-            messages.push(`Génération en cours : ${NAMES[status.running]}${status.running === 'podcast' ? subject : ''}…`);
-        }
-        for (const kind of status.queued) messages.push(`${NAMES[kind]} en attente`);
-        for (const [kind, error] of Object.entries(status.errors)) messages.push(`Échec ${NAMES[kind]} : ${error}`);
+        if (!status.online) messages.push('PC éteint : pas de génération pour le moment.');
         $('info').textContent = messages.join(' · ');
     } catch {
         $('info').textContent = 'Serveur injoignable.';
@@ -532,8 +576,8 @@ $('forward').addEventListener('click', () => seek(position() + 15));
 $('end').addEventListener('click', () => replay ? seek(Infinity) : jump('next'));
 $('volume').addEventListener('input', e => { audio.volume = e.target.value ** 2; });
 audio.volume = $('volume').value ** 2;
-document.querySelector('[data-kind="podcast"]').addEventListener('click', () => ask('podcast'));
-$('subject').addEventListener('keydown', e => { if (e.key === 'Enter') ask('podcast'); });
+$('create').addEventListener('click', () => ask('podcast'));
+$('subject').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('create').disabled) ask('podcast'); });
 
 // Joue un contenu à la demande (flash du jour ou podcast)
 async function playOnDemand(path) {
@@ -615,9 +659,8 @@ function message(text) {
     $('tracks').replaceChildren(Object.assign(document.createElement('p'), { textContent: text }));
 }
 
-// Chargé à l'ouverture du volet : les morceaux ajoutés depuis apparaissent
-$('library').addEventListener('toggle', async () => {
-    if (!$('library').open) return;
+// Chargé à l'affichage de l'onglet : les morceaux ajoutés depuis apparaissent
+async function loadTracks() {
     if (!tracks.length) message('Lecture de la bibliothèque…');
     try {
         tracks = await api('/api/tracks');
@@ -626,7 +669,7 @@ $('library').addEventListener('toggle', async () => {
         console.error(e);
         message('Serveur injoignable.');
     }
-});
+}
 $('search').addEventListener('input', showTracks);
 
 const checkboxes = () => [...$('feeds').querySelectorAll('input')];
@@ -657,8 +700,6 @@ function showFeeds(feeds) {
 
 const loadFeeds = () => api('/api/feeds').then(showFeeds);
 loadFeeds().catch(console.error);
-// Rechargé à l'ouverture : le choix a pu changer depuis un autre appareil
-$('sources').addEventListener('toggle', () => { if ($('sources').open) loadFeeds().catch(console.error); });
 
 $('feeds').addEventListener('change', async e => {
     const selected = checkboxes().filter(b => b.checked).map(b => b.value);
@@ -704,6 +745,21 @@ $('add-feed').addEventListener('submit', async e => {
         button.textContent = 'Ajouter';
     }
 });
+
+// L'onglet choisi est retenu. Les sources sont rechargées : le choix a pu changer depuis un autre appareil
+function showTab(name) {
+    for (const tab of $('tabs').children) {
+        const panel = tab.getAttribute('aria-controls');
+        tab.setAttribute('aria-selected', panel === name);
+        $(panel).hidden = panel !== name;
+    }
+    localStorage.setItem('tab', name);
+    if (name === 'library') loadTracks();
+    if (name === 'news') loadFeeds().catch(console.error);
+}
+for (const tab of $('tabs').children) tab.addEventListener('click', () => showTab(tab.getAttribute('aria-controls')));
+const savedTab = localStorage.getItem('tab');
+showTab(['library', 'news', 'podcasts'].includes(savedTab) ? savedTab : 'library');
 
 // Si la lecture automatique est refusée, n'importe quel premier appui la lance
 document.addEventListener('click', e => {
