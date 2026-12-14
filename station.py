@@ -231,11 +231,9 @@ class Generators:
                   "news", env={"RADIO_KEEP_ALIVE": "5m"})
         news = self._collect(project, "news", out_dir, "Flash info")
 
-        hour = datetime.now().hour
-        forecast = "meteo_demain" if hour >= 18 else "meteo_semaine" if hour >= 10 else "meteo"
         parts = []
         try:
-            self._run(project, [forecast], "meteo")
+            self._run(project, ["meteo"], "meteo")
             parts.append(self._collect(project, "weather", out_dir, "Bulletin météo"))
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             log.warning(f"Météo indisponible : {e}")
@@ -264,14 +262,7 @@ class Generators:
         main = self._collect(project, "podcast", out_dir, "Podcast")
         shutil.move(project / "podcast_text.txt", out_dir / "podcast.txt")
 
-        parts = [main]
-        try:
-            self._clear(self.config.radio_generator, "announce")
-            self._run(self.config.radio_generator, ["podcast", title], "announce")
-            parts.insert(0, self._collect(self.config.radio_generator, "announce", out_dir, "Annonce"))
-        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
-            log.warning(f"Annonce indisponible : {e}")
-        return title, parts
+        return title, [main]
 
 
 def clean_subject(subject: str) -> str:

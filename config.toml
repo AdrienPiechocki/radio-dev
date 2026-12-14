@@ -6,7 +6,7 @@ podcast_generator = "../podcast-generator"
 
 # Contenu
 lang = "fr"
-articles = 8
+articles = 16
 feeds = [
     "https://www.france24.com/fr/france/rss",
     "https://www.france24.com/fr/europe/rss",
@@ -14,6 +14,14 @@ feeds = [
     "https://www.bfmtv.com/rss/news-24-7/",
     "https://www.franceinfo.fr/monde.rss",
     "https://www.franceinfo.fr/france.rss",
+    "https://www.franceinfo.fr/politique.rss",
+    "https://www.franceinfo.fr/economie.rss",
+    "https://www.franceinfo.fr/societe.rss",
+    "https://www.franceinfo.fr/culture.rss",
+    "https://www.franceinfo.fr/sports.rss",
+    "https://www.franceinfo.fr/sciences.rss",
+    "https://www.franceinfo.fr/sante.rss",
+    "https://www.franceinfo.fr/environnement.rss",
 ]
 
 # Ollama : vide pour celui de cette machine, sinon "http://IP_TAILSCALE_DU_PC:11434"
