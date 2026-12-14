@@ -389,9 +389,11 @@ function refreshButton() {
         $('label').textContent = replay ? `À la demande · ${label}` : label;
     }
     $('music').hidden = !replay;
-    // Dans un enregistrement, ⏮ et ⏭ vont au début et à la fin ; en musique, ils changent de morceau
+    // Dans un enregistrement, ⏮ revient au début et ⏭ passe à la partie suivante (météo → actualités),
+    // ou à la fin depuis la dernière ; en musique, ils changent de morceau
+    const following = item?.parts[partIndex + 1];
     for (const [id, music, recorded] of [['start', 'Morceau précédent', 'Revenir au début'],
-                                          ['end', 'Morceau suivant', 'Aller à la fin']]) {
+                                          ['end', 'Morceau suivant', following ? `Passer à : ${following.label}` : 'Aller à la fin']]) {
         $(id).title = replay ? recorded : music;
         $(id).setAttribute('aria-label', $(id).title);
     }
@@ -429,7 +431,7 @@ if ('mediaSession' in navigator) {
     navigator.mediaSession.setActionHandler('previoustrack', () => replay ? seek(0) : jump('previous'));
     navigator.mediaSession.setActionHandler('seekbackward', () => seek(position() - 15));
     navigator.mediaSession.setActionHandler('seekforward', () => seek(position() + 15));
-    navigator.mediaSession.setActionHandler('nexttrack', () => replay ? seek(Infinity) : jump('next'));
+    navigator.mediaSession.setActionHandler('nexttrack', () => skip());
 }
 
 // Fin d'un enregistrement : un podcast est marqué comme écouté, puis retour à la musique
@@ -460,6 +462,14 @@ function seek(target) {
         partIndex = index;
         playPart(offset);
     }
+}
+
+// ⏭ : en musique, le morceau suivant ; dans un enregistrement, la partie suivante, sinon la fin
+function skip() {
+    if (!replay) return jump('next');
+    if (partIndex + 1 >= item.parts.length) return seek(Infinity);
+    partIndex++;
+    playPart();
 }
 
 audio.addEventListener('ended', () => {
@@ -573,7 +583,7 @@ $('play').addEventListener('click', () => toggle());
 $('start').addEventListener('click', () => replay ? seek(0) : jump('previous'));
 $('back').addEventListener('click', () => seek(position() - 15));
 $('forward').addEventListener('click', () => seek(position() + 15));
-$('end').addEventListener('click', () => replay ? seek(Infinity) : jump('next'));
+$('end').addEventListener('click', () => skip());
 $('volume').addEventListener('input', e => { audio.volume = e.target.value ** 2; });
 audio.volume = $('volume').value ** 2;
 $('create').addEventListener('click', () => ask('podcast'));
