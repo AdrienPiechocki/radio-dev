@@ -2,10 +2,12 @@
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import feeds  # noqa: E402
 from server import create_app  # noqa: E402
 from station import Config, Station  # noqa: E402
 
@@ -43,8 +45,14 @@ class FakeGenerators:
         (out_dir / f"{name}.mp3").write_bytes(b"0123456789")
         return name, [{"label": name, "audio": f"{name}.mp3", "vtt": None, "duration": 100.0}]
 
-    def news(self, out_dir):
+    def news(self, out_dir, feeds):
+        self.feeds = feeds
         return self._make(out_dir, "news")
+
+    def check_feed(self, url):
+        if "pas-un-flux" in url:
+            raise ValueError("Cette adresse n'est pas un flux RSS")
+        return "Mon blog"
 
     def themes(self):
         return ["Les Vikings", "Les déserts"]
@@ -60,7 +68,8 @@ class StationTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.now = datetime(2027, 1, 15, 10, 0).timestamp()
         d = Path(self.tmp.name)
-        self.config = Config(music_dir=d, data_dir=d / "data", radio_generator=d, podcast_generator=d, feeds=[])
+        self.config = Config(music_dir=d, data_dir=d / "data", radio_generator=d, podcast_generator=d,
+                             feeds={"Monde": "https://a.example/rss", "Sports": "https://b.example/rss"})
         self.generators = FakeGenerators()
         self.station = self.make()
 
@@ -218,9 +227,58 @@ class StationTest(unittest.TestCase):
     def test_local_settings_override(self):
         d = Path(self.tmp.name)
         (d / "c.toml").write_text('music_dir="m"\ndata_dir="d"\nradio_generator="r"\n'
-                                  'podcast_generator="p"\nfeeds=[]\nollama_host=""\n')
+                                  'podcast_generator="p"\nollama_host=""\n[feeds]\n')
         (d / "c.local.toml").write_text('ollama_host="http://100.64.0.1:11434"\n')
         self.assertEqual(Config.load(d / "c.toml").ollama_host, "http://100.64.0.1:11434")
+
+    def test_flash_uses_the_selected_feeds(self):
+        self.assertTrue(self.station.select_feeds(["Sports", "Inconnu"]))
+        self.station.request("news")
+        self.work()
+        self.assertEqual(self.generators.feeds, ["https://b.example/rss"])
+        self.assertEqual([f["selected"] for f in self.make().feeds()], [False, True])   # survit au redémarrage
+
+    def test_feed_selection_api(self):
+        client = create_app(self.station).test_client()
+        ok = {"X-Radio": "1"}
+        for body in ({"selected": []}, {"selected": ["https://evil.example/rss"]}, {"selected": "Monde"}, []):
+            self.assertEqual(client.post("/api/feeds", headers=ok, json=body).status_code, 400, body)
+        self.assertEqual(client.post("/api/feeds", json={"selected": ["Monde"]}).status_code, 403)
+        self.assertTrue(all(f["selected"] for f in client.get("/api/feeds").get_json()))
+        saved = client.post("/api/feeds", headers=ok, json={"selected": ["Monde"]}).get_json()
+        self.assertEqual(saved, [{"name": "Monde", "selected": True, "added": False},
+                                 {"name": "Sports", "selected": False, "added": False}])
+
+    def test_add_and_remove_a_feed(self):
+        client = create_app(self.station).test_client()
+        ok = {"X-Radio": "1"}
+        add = lambda **body: client.post("/api/feeds/add", headers=ok, json=body)
+        self.assertEqual(add(url="https://c.example/rss").get_json()[-1],
+                         {"name": "Mon blog", "selected": True, "added": True})
+        for body in ({"url": "https://c.example/rss"}, {"url": "https://d.example/a b"},
+                     {"url": "https://pas-un-flux.example"}, {"url": "https://d.example", "name": "Monde"}):
+            response = add(**body)
+            self.assertEqual(response.status_code, 400, body)
+            self.assertTrue(response.get_json()["error"])
+        self.station = self.make()                                             # survit au redémarrage
+        self.station.request("news")
+        self.work()
+        self.assertEqual(self.generators.feeds[-1], "https://c.example/rss")
+        self.station.remove_feed("Monde")                                      # ceux de la configuration restent
+        self.station.remove_feed("Mon blog")
+        self.assertEqual([f["name"] for f in self.station.feeds()], ["Monde", "Sports"])
+
+    def test_feed_check(self):
+        rss = b"<rss><channel><title> Titre </title><item/></channel></rss>"
+        public = [(2, 1, 6, "", ("93.184.216.34", 443))]
+        with mock.patch("socket.getaddrinfo", return_value=public), mock.patch("feeds._download", return_value=rss):
+            self.assertEqual(feeds.check_feed("https://site.example/rss"), "Titre")
+        for content in (b"<html/>", b"pas du xml", b"<rss><channel/></rss>"):
+            with mock.patch("socket.getaddrinfo", return_value=public), mock.patch("feeds._download", return_value=content):
+                self.assertRaises(ValueError, feeds.check_feed, "https://site.example/rss")
+        for url in ("file:///etc/passwd", "http://127.0.0.1:8095/", "http://192.168.1.20/", "http://172.18.0.1/",
+                    "http://100.64.0.1:11434/", "http://[::1]/", "http://localhost/"):
+            self.assertRaises(ValueError, feeds.check_address, url)
 
     def test_http_protections_and_range(self):
         self.station.request("news")

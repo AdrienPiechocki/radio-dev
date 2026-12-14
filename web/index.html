@@ -94,6 +94,20 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
     color: inherit;
     font: inherit;
 }
+#sources { margin-top: 12px; border-radius: 12px; background: #24242c; border: 1px solid rgba(255,255,255,0.08); text-align: left; }
+#sources summary { padding: 10px 12px; cursor: pointer; }
+#feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 4px 12px; }
+#feeds .feed { display: flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+#feeds .feed button { background: none; color: var(--text-dim); padding: 4px 8px; }
+#feeds label { flex: 1; display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.85rem; cursor: pointer; }
+#feeds input { accent-color: var(--secondary); }
+#add-feed { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+#add-feed input { flex: 1 1 100%; min-width: 0; padding: 8px 10px; border-radius: 8px; background: #1a1a20; border: 1px solid rgba(255,255,255,0.08); color: inherit; font: inherit; font-size: 0.85rem; }
+#add-feed input#feed-name { flex: 1 1 0; }
+#add-feed button { padding: 8px 14px; border-radius: 8px; background: #2a2a33; font-size: 0.85rem; }
+#add-feed button:disabled { opacity: 0.45; }
+#feed-error { color: #ff8a80 !important; }
+#sources p { padding: 4px 12px 10px; font-size: 0.75rem; color: var(--text-dim); }
 .requests button.busy { color: var(--secondary); border-color: var(--secondary); }
 #info { font-size: 0.8rem; color: var(--text-dim); margin-top: 12px; min-height: 1.2em; }
 #subtitles {
@@ -138,6 +152,18 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
         <button id="listen"></button>
         <button id="discard" aria-label="Supprimer ce podcast">🗑️</button>
     </div>
+    <details id="sources">
+        <summary>Sources du flash <span id="count"></span></summary>
+        <div id="feeds"></div>
+        <form id="add-feed">
+            <input id="feed-url" type="url" maxlength="500" required placeholder="Adresse d'un flux RSS"
+                   aria-label="Adresse du flux RSS à ajouter">
+            <input id="feed-name" type="text" maxlength="60" placeholder="Nom (facultatif)" aria-label="Nom du flux">
+            <button>Ajouter</button>
+        </form>
+        <p id="feed-error" role="alert" hidden></p>
+        <p id="sources-note">Au moins une source doit rester cochée.</p>
+    </details>
     <select id="theme" aria-label="Thème du prochain podcast">
         <option value="">Thème au hasard</option>
     </select>
@@ -175,7 +201,11 @@ async function api(path, method = 'GET', body = null) {
     const headers = { 'X-Radio': '1' };
     if (body) headers['Content-Type'] = 'application/json';
     const response = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
-    if (!response.ok) throw new Error(`${path} : ${response.status}`);
+    if (!response.ok) {
+        const error = new Error(`${path} : ${response.status}`);
+        error.reason = (await response.json().catch(() => null))?.error;  // message destiné à l'auditeur
+        throw error;
+    }
     return response.json();
 }
 
@@ -463,6 +493,10 @@ async function poll() {
             $('discard').hidden = ready.heard;
         }
 
+        $('sources-note').textContent = status.flash
+            ? "Le flash du jour existe déjà : ce choix servira au prochain."
+            : 'Au moins une source doit rester cochée.';
+
         const messages = [];
         if (blocked) messages.push(BLOCKED);
         if (!status.online) messages.push('PC éteint');
@@ -520,6 +554,82 @@ async function loadThemes() {
     $('theme').append(...themes.map(t => new Option(t, t)));
 }
 loadThemes().catch(console.error);
+
+const checkboxes = () => [...$('feeds').querySelectorAll('input')];
+
+function showCount() {
+    $('count').textContent = `(${checkboxes().filter(b => b.checked).length}/${checkboxes().length})`;
+}
+
+function showFeeds(feeds) {
+    $('feeds').replaceChildren(...feeds.map(feed => {
+        const label = document.createElement('label');
+        const box = Object.assign(document.createElement('input'),
+                                  { type: 'checkbox', value: feed.name, checked: feed.selected });
+        label.append(box, feed.name);
+        const row = document.createElement('div');
+        row.className = 'feed';
+        row.append(label);
+        if (feed.added) {
+            const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '✕' });
+            remove.setAttribute('aria-label', `Retirer ${feed.name}`);
+            remove.addEventListener('click', () => removeFeed(feed.name));
+            row.append(remove);
+        }
+        return row;
+    }));
+    showCount();
+}
+
+const loadFeeds = () => api('/api/feeds').then(showFeeds);
+loadFeeds().catch(console.error);
+// Rechargé à l'ouverture : le choix a pu changer depuis un autre appareil
+$('sources').addEventListener('toggle', () => { if ($('sources').open) loadFeeds().catch(console.error); });
+
+$('feeds').addEventListener('change', async e => {
+    const selected = checkboxes().filter(b => b.checked).map(b => b.value);
+    if (!selected.length) {
+        e.target.checked = true;  // jamais de flash sans source
+        return;
+    }
+    showCount();
+    try {
+        await api('/api/feeds', 'POST', { selected });
+    } catch (error) {
+        console.error(error);
+        $('info').textContent = 'Choix non enregistré : serveur injoignable.';
+        loadFeeds().catch(console.error);
+    }
+});
+
+async function removeFeed(name) {
+    if (!confirm(`Retirer le flux « ${name} » ?`)) return;
+    try {
+        showFeeds(await api('/api/feeds/remove', 'POST', { name }));
+    } catch (error) {
+        console.error(error);
+        $('info').textContent = 'Serveur injoignable.';
+    }
+}
+
+$('add-feed').addEventListener('submit', async e => {
+    e.preventDefault();
+    const button = e.target.querySelector('button');
+    button.disabled = true;
+    button.textContent = 'Vérification…';
+    $('feed-error').hidden = true;
+    try {
+        showFeeds(await api('/api/feeds/add', 'POST', { url: $('feed-url').value, name: $('feed-name').value }));
+        e.target.reset();
+    } catch (error) {
+        console.error(error);
+        $('feed-error').textContent = error.reason || 'Serveur injoignable.';
+        $('feed-error').hidden = false;
+    } finally {
+        button.disabled = false;
+        button.textContent = 'Ajouter';
+    }
+});
 
 // Si la lecture automatique est refusée, n'importe quel premier appui la lance
 document.addEventListener('click', e => {

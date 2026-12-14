@@ -61,6 +61,34 @@ def create_app(station: Station) -> Flask:
             abort(404)
         return jsonify(item)
 
+    @app.get("/api/feeds")
+    def feeds():
+        return jsonify(station.feeds())
+
+    @app.post("/api/feeds")
+    def select_feeds():
+        body = request.get_json(silent=True)
+        names = body.get("selected") if isinstance(body, dict) else None
+        if not isinstance(names, list) or not station.select_feeds(names):
+            abort(400)
+        return jsonify(station.feeds())
+
+    @app.post("/api/feeds/add")
+    def add_feed():
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        try:
+            station.add_feed(str(body.get("url", "")), str(body.get("name", "")))
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        return jsonify(station.feeds())
+
+    @app.post("/api/feeds/remove")
+    def remove_feed():
+        body = request.get_json(silent=True)
+        station.remove_feed(str(body.get("name", "")) if isinstance(body, dict) else "")
+        return jsonify(station.feeds())
+
     @app.get("/api/themes")
     def themes():
         return jsonify(station.generators.themes())

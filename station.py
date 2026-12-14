@@ -16,10 +16,14 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from feeds import check_feed
 
 log = logging.getLogger("radio")
 
 MUSIC_EXTENSIONS = {".mp3", ".ogg", ".opus", ".flac", ".m4a"}
+MAX_ADDED_FEEDS = 20
 KINDS = ("news", "podcast")
 ARTISTS = {"news": "News IA", "podcast": "Chronique IA"}
 
@@ -33,7 +37,7 @@ class Config:
     data_dir: Path
     radio_generator: Path
     podcast_generator: Path
-    feeds: list[str]
+    feeds: dict[str, str]           # nom affiché -> adresse du flux RSS
     articles: int = 8
     lang: str = "fr"
     ollama_host: str = ""           # vide : Ollama de cette machine
@@ -158,6 +162,9 @@ class Generators:
         self.log_dir = config.data_dir / "logs"
         self._process: subprocess.Popen | None = None
 
+    def check_feed(self, url: str) -> str:
+        return check_feed(url)
+
     def available(self) -> bool:
         """Ollama répond-il ? La machine qui l'héberge peut être éteinte."""
         host = self.config.ollama_host or os.getenv("OLLAMA_HOST") or "127.0.0.1:11434"
@@ -222,12 +229,12 @@ class Generators:
             for extension in ("wav", "vtt"):
                 (project / f"{stem}.{extension}").unlink(missing_ok=True)
 
-    def news(self, out_dir: Path) -> tuple[str, list[dict]]:
+    def news(self, out_dir: Path, feeds: list[str]) -> tuple[str, list[dict]]:
         project = self.config.radio_generator
         self._clear(project, "news", "weather")
 
         # Le modèle reste chargé entre le flash et la météo
-        self._run(project, ["news", " ".join(self.config.feeds), str(self.config.articles)],
+        self._run(project, ["news", " ".join(feeds), str(max(self.config.articles, len(feeds)))],
                   "news", env={"RADIO_KEEP_ALIVE": "5m"})
         news = self._collect(project, "news", out_dir, "Flash info")
 
@@ -302,7 +309,7 @@ class Station:
 
     # --- persistance ---
     def _load_state(self) -> dict:
-        state = {"segments": [], "on_air": None, "seq": 0}
+        state = {"segments": [], "on_air": None, "seq": 0, "feeds_off": [], "feeds_added": {}}
         try:
             saved = json.loads(self.state_file.read_text(encoding="utf-8"))
             state.update({k: v for k, v in saved.items() if k in state})
@@ -447,6 +454,62 @@ class Station:
                 self.state["segments"].remove(segment)
                 self._save_state()
 
+    # --- sources du flash : celles de la configuration, puis celles ajoutées sur la page ---
+    def _all_feeds(self) -> dict[str, str]:
+        return {**self.state["feeds_added"], **self.config.feeds}
+
+    def feeds(self) -> list[dict]:
+        with self.lock:
+            off = set(self.state["feeds_off"])
+            names = [*self.config.feeds, *(n for n in self.state["feeds_added"] if n not in self.config.feeds)]
+            return [{"name": name, "selected": name not in off, "added": name not in self.config.feeds}
+                    for name in names]
+
+    def select_feeds(self, names: list) -> bool:
+        """Retient les sources cochées. Il en faut au moins une."""
+        with self.lock:
+            available = [f["name"] for f in self.feeds()]
+            if not any(name in names for name in available):
+                return False
+            # On retient les décochées : un flux ajouté à la configuration est actif d'office
+            self.state["feeds_off"] = [name for name in available if name not in names]
+            self._save_state()
+            return True
+
+    def add_feed(self, url: str, name: str = "") -> None:
+        url = url.strip()
+        # Le générateur reçoit les adresses séparées par des espaces
+        if not url or len(url) > 500 or len(url.split()) != 1:
+            raise ValueError("Adresse invalide")
+        title = self.generators.check_feed(url)       # hors du verrou : l'appel réseau peut être long
+        name = " ".join((name or title or urlsplit(url).hostname or url).split())[:60]
+        with self.lock:
+            if url in self._all_feeds().values():
+                raise ValueError("Ce flux est déjà dans la liste")
+            if name in self._all_feeds():
+                raise ValueError(f"Le nom « {name} » est déjà pris")
+            if len(self.state["feeds_added"]) >= MAX_ADDED_FEEDS:
+                raise ValueError(f"Pas plus de {MAX_ADDED_FEEDS} flux ajoutés")
+            self.state["feeds_added"][name] = url
+            if name in self.state["feeds_off"]:
+                self.state["feeds_off"].remove(name)
+            self._save_state()
+
+    def remove_feed(self, name: str) -> None:
+        """Seuls les flux ajoutés se retirent : ceux de la configuration se décochent."""
+        with self.lock:
+            if self.state["feeds_added"].pop(name, None) is not None:
+                if name not in self.config.feeds and name in self.state["feeds_off"]:
+                    self.state["feeds_off"].remove(name)
+                self._save_state()
+
+    def _selected_urls(self) -> list[str]:
+        with self.lock:
+            every = self._all_feeds()
+            urls = [every[f["name"]] for f in self.feeds() if f["selected"]]
+            # La configuration a pu changer depuis le choix : jamais de flash sans source
+            return urls or list(every.values())
+
     # --- génération : uniquement sur demande ---
     def request(self, kind: str, subject: str = "", theme: str = "") -> str:
         if kind not in KINDS:
@@ -505,7 +568,7 @@ class Station:
         try:
             out_dir.mkdir(parents=True)
             if kind == "news":
-                title, parts = self.generators.news(out_dir)
+                title, parts = self.generators.news(out_dir, self._selected_urls())
             else:
                 title, parts = self.generators.podcast(out_dir, self.subject, self.theme)
             with self.lock:
