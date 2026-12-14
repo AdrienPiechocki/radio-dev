@@ -13,6 +13,7 @@ import time
 import tomllib
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,7 @@ log = logging.getLogger("radio")
 
 MUSIC_EXTENSIONS = {".mp3", ".ogg", ".opus", ".flac", ".m4a"}
 MAX_ADDED_FEEDS = 20
+HISTORY_TRACKS = 100   # morceaux que « précédent » peut remonter
 KINDS = ("news", "podcast")
 ARTISTS = {"news": "News IA", "podcast": "Chronique IA"}
 
@@ -89,6 +91,7 @@ class Library:
         self.tracks: dict[str, Path] = {}
         self._queue: list[str] = []
         self._durations: dict[str, float] = {}
+        self._tags: dict[str, dict] = {}
         self.scan()
 
     def scan(self) -> None:
@@ -114,8 +117,20 @@ class Library:
             self._durations[track_id] = audio_duration(self.tracks[track_id])
         return self._durations[track_id]
 
+    def catalog(self) -> list[dict]:
+        """Tous les morceaux, pour les choisir sur la page. Lent la première fois : un ffprobe par fichier."""
+        self.scan()
+        ids = list(self.tracks)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            tracks = [{"id": i, **tags} for i, tags in zip(ids, pool.map(self.tags, ids))]
+        return sorted(tracks, key=lambda t: (t["artist"].lower(), t["album"].lower(), t["title"].lower()))
+
     def tags(self, track_id: str) -> dict:
-        path = self.tracks[track_id]
+        if track_id not in self._tags:
+            self._tags[track_id] = self._read_tags(self.tracks[track_id])
+        return self._tags[track_id]
+
+    def _read_tags(self, path: Path) -> dict:
         tags = {}
         try:
             probe = subprocess.run(
@@ -309,7 +324,8 @@ class Station:
 
     # --- persistance ---
     def _load_state(self) -> dict:
-        state = {"segments": [], "on_air": None, "seq": 0, "feeds_off": [], "feeds_added": {}}
+        state = {"segments": [], "on_air": None, "seq": 0, "feeds_off": [], "feeds_added": {},
+                 "history": [], "ahead": []}
         try:
             saved = json.loads(self.state_file.read_text(encoding="utf-8"))
             state.update({k: v for k, v in saved.items() if k in state})
@@ -353,23 +369,71 @@ class Station:
         return {"type": segment["kind"], "id": segment["id"], "title": segment["title"],
                 "artist": ARTISTS[segment["kind"]], "album": "", "cover": None, "parts": parts}
 
-    def _track_item(self) -> dict | None:
+    def _track_item(self, track_id: str) -> dict | None:
+        """Le morceau tel qu'il passe à l'antenne, ou rien s'il a disparu ou est illisible."""
+        if track_id not in self.library.tracks:
+            return None
+        duration = self.library.duration(track_id)
+        if duration <= 0:
+            return None
+        return {"type": "music", "id": track_id, **self.library.tags(track_id),
+                "cover": f"/media/cover/{track_id}",
+                "parts": [{"label": "Musique", "duration": duration,
+                           "audio": f"/media/music/{track_id}", "vtt": None}]}
+
+    def _next_item(self) -> dict | None:
+        # Après un retour en arrière, on retrouve d'abord les morceaux qui suivaient
+        while self.state["ahead"]:
+            item = self._track_item(self.state["ahead"].pop())
+            if item:
+                return item
         for _ in range(20):  # écarte les fichiers illisibles
             track_id = self.library.pick()
             if track_id is None:
                 return None
-            duration = self.library.duration(track_id)
-            if duration > 0:
-                return {"type": "music", "id": track_id, **self.library.tags(track_id),
-                        "cover": f"/media/cover/{track_id}",
-                        "parts": [{"label": "Musique", "duration": duration,
-                                   "audio": f"/media/music/{track_id}", "vtt": None}]}
+            item = self._track_item(track_id)
+            if item:
+                return item
         return None
 
     # --- antenne ---
-    def _put_on_air(self, item: dict, start: float) -> None:
+    def _put_on_air(self, item: dict, start: float, remember: bool = True) -> None:
+        if remember and self.state["on_air"]:
+            self.state["history"] = [*self.state["history"], self.state["on_air"]["id"]][-HISTORY_TRACKS:]
         self.state["seq"] += 1
         self.state["on_air"] = {**item, "seq": self.state["seq"], "start": start}
+
+    def _start_now(self, item: dict, remember: bool = True) -> dict:
+        self._put_on_air(item, self.clock(), remember)
+        self._save_state()
+        return {**self.state["on_air"], "offset": 0}
+
+    # --- commandes de l'auditeur : elles changent ce qui passe à l'antenne ---
+    def next_track(self) -> dict:
+        with self.lock:
+            item = self._next_item()
+            return self._start_now(item) if item else {"type": "wait"}
+
+    def previous_track(self) -> dict:
+        with self.lock:
+            while self.state["history"]:
+                item = self._track_item(self.state["history"].pop())
+                if item:
+                    if self.state["on_air"]:
+                        self.state["ahead"].append(self.state["on_air"]["id"])
+                    return self._start_now(item, remember=False)
+            # Rien avant : on reprend le morceau au début
+            on_air = self.state["on_air"]
+            item = on_air and self._track_item(on_air["id"])
+            return self._start_now(item, remember=False) if item else self.next_track()
+
+    def play_track(self, track_id: str) -> dict | None:
+        with self.lock:
+            item = self._track_item(track_id)
+            if item is None:
+                return None
+            self.state["ahead"] = []
+            return self._start_now(item)
 
     def _still_playing(self, on_air: dict, now: float) -> bool:
         end = on_air["start"] + sum(p["duration"] for p in on_air["parts"])
@@ -388,7 +452,7 @@ class Station:
                 end = on_air["start"] + sum(p["duration"] for p in on_air["parts"])
                 resume = after == on_air["seq"] or now - end < RESUME_WINDOW
 
-            item = self._track_item()
+            item = self._next_item()
             if item is None:
                 self.state["on_air"] = None
                 return {"type": "wait"}
@@ -408,7 +472,7 @@ class Station:
                 if self._still_playing(on_air, now):
                     return {**on_air, "offset": now - on_air["start"]}
                 late = now - on_air["start"] - sum(p["duration"] for p in on_air["parts"])
-            item = self._track_item()
+            item = self._next_item()
             if item is None:
                 return {"type": "wait"}
             duration = item["parts"][0]["duration"]

@@ -28,6 +28,9 @@ class FakeLibrary:
     def duration(self, track_id):
         return 200.0
 
+    def catalog(self):
+        return [{"id": i, **self.tags(i)} for i in self.tracks]
+
     def tags(self, track_id):
         return {"title": track_id, "artist": "", "album": ""}
 
@@ -104,6 +107,32 @@ class StationTest(unittest.TestCase):
     def test_following_items_start_at_the_beginning(self):
         item = self.listen(self.station.live())
         self.assertEqual(item["offset"], 0)
+
+    def test_previous_and_next_follow_the_history(self):
+        first = self.station.live()
+        self.assertEqual(self.station.previous_track()["id"], first["id"])     # rien avant : au début
+        second = self.station.next_track()
+        third = self.station.next_track()
+        self.assertEqual(self.station.previous_track()["id"], second["id"])
+        self.assertEqual(self.station.previous_track()["id"], first["id"])
+        self.assertEqual(self.station.next_track()["id"], second["id"])
+        resumed = self.listen(self.station.live())                              # la suite s'enchaîne aussi
+        self.assertEqual((resumed["id"], resumed["offset"]), (third["id"], 0))
+        self.assertNotIn(self.station.next_track()["id"], (first["id"], second["id"], third["id"]))
+
+    def test_choose_a_track(self):
+        first = self.station.live()
+        second = self.station.next_track()
+        self.now += 30
+        client = create_app(self.station).test_client()
+        ok = {"X-Radio": "1"}
+        chosen = client.post(f"/api/music/play/{first['id']}", headers=ok).get_json()
+        self.assertEqual((chosen["id"], chosen["offset"]), (first["id"], 0))
+        self.assertEqual(self.station.live()["seq"], chosen["seq"])             # c'est bien l'antenne
+        self.assertEqual(client.post("/api/music/previous", headers=ok).get_json()["id"], second["id"])
+        self.assertEqual(client.post("/api/music/play/inconnu", headers=ok).status_code, 404)
+        self.assertEqual(client.post("/api/music/next").status_code, 403)
+        self.assertEqual(len(client.get("/api/tracks").get_json()), 2)
 
     def test_nothing_is_generated_automatically(self):
         item = self.station.live()

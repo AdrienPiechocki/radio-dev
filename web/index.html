@@ -94,8 +94,15 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
     color: inherit;
     font: inherit;
 }
-#sources { margin-top: 12px; border-radius: 12px; background: #24242c; border: 1px solid rgba(255,255,255,0.08); text-align: left; }
-#sources summary { padding: 10px 12px; cursor: pointer; }
+#library, #sources { margin-top: 12px; border-radius: 12px; background: #24242c; border: 1px solid rgba(255,255,255,0.08); text-align: left; }
+#library summary, #sources summary { padding: 10px 12px; cursor: pointer; }
+#search { display: block; width: calc(100% - 24px); margin: 4px 12px 8px; padding: 8px 10px; border-radius: 8px; background: #1a1a20; border: 1px solid rgba(255,255,255,0.08); color: inherit; font: inherit; font-size: 0.85rem; }
+#tracks { max-height: 260px; overflow-y: auto; padding: 0 6px 6px; }
+#tracks button { display: block; width: 100%; text-align: left; background: none; padding: 6px; border-radius: 8px; font-size: 0.85rem; overflow-wrap: anywhere; }
+#tracks button:hover { background: #2a2a33; }
+#tracks button.current { color: var(--secondary); }
+#tracks small { display: block; color: var(--text-dim); }
+#tracks p { padding: 6px; font-size: 0.8rem; color: var(--text-dim); }
 #feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 4px 12px; }
 #feeds .feed { display: flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 #feeds .feed button { background: none; color: var(--text-dim); padding: 4px 8px; }
@@ -139,11 +146,11 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
     <div class="times"><span id="elapsed">00:00</span><span id="duration">--:--</span></div>
 
     <div class="controls">
-        <button id="start" class="seek" aria-label="Revenir au début" title="Revenir au début" hidden>⏮</button>
+        <button id="start" class="seek" aria-label="Revenir au début" title="Revenir au début">⏮</button>
         <button id="back" class="seek" aria-label="Reculer de 15 secondes" title="Reculer de 15 secondes" hidden>-15</button>
         <button id="play" aria-label="Lecture ou pause">▶</button>
         <button id="forward" class="seek" aria-label="Avancer de 15 secondes" title="Avancer de 15 secondes" hidden>+15</button>
-        <button id="end" class="seek" aria-label="Aller à la fin" title="Aller à la fin" hidden>⏭</button>
+        <button id="end" class="seek" aria-label="Aller à la fin" title="Aller à la fin">⏭</button>
     </div>
     <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7" aria-label="Volume">
 
@@ -152,6 +159,11 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
         <button id="listen"></button>
         <button id="discard" aria-label="Supprimer ce podcast">🗑️</button>
     </div>
+    <details id="library">
+        <summary>Choisir la musique</summary>
+        <input id="search" type="search" placeholder="Chercher un titre, un artiste, un album" aria-label="Chercher un morceau">
+        <div id="tracks"></div>
+    </details>
     <details id="sources">
         <summary>Sources du flash <span id="count"></span></summary>
         <div id="feeds"></div>
@@ -254,7 +266,12 @@ function locate(offset) {
     return { index, offset };
 }
 
+function markCurrent() {
+    for (const b of $('tracks').querySelectorAll('button')) b.classList.toggle('current', b.dataset.id === item?.id);
+}
+
 function showMetadata() {
+    markCurrent();
     $('title').textContent = item.title;
     $('artist').textContent = [item.artist, item.album].filter(Boolean).join(' · ');
     showCover(item.cover);
@@ -364,8 +381,13 @@ function refreshButton() {
         $('label').textContent = `${mode} · ${item.parts[partIndex].label}`;
     }
     $('live').hidden = !replay;
-    // L'antenne est en direct : on ne se déplace que dans un enregistrement
-    document.querySelectorAll('.seek').forEach(b => { b.hidden = !replay; });
+    // Dans un enregistrement, ⏮ et ⏭ vont au début et à la fin ; à l'antenne, ils changent de morceau
+    $('back').hidden = $('forward').hidden = !replay;
+    for (const [id, direct, recorded] of [['start', 'Morceau précédent', 'Revenir au début'],
+                                          ['end', 'Morceau suivant', 'Aller à la fin']]) {
+        $(id).title = replay ? recorded : direct;
+        $(id).setAttribute('aria-label', $(id).title);
+    }
 }
 
 function toggle(play = !wanted) {
@@ -396,6 +418,8 @@ function updateMediaSession() {
 if ('mediaSession' in navigator) {
     navigator.mediaSession.setActionHandler('play', () => toggle(true));
     navigator.mediaSession.setActionHandler('pause', () => toggle(false));
+    navigator.mediaSession.setActionHandler('previoustrack', () => replay ? seek(0) : jump('previous'));
+    navigator.mediaSession.setActionHandler('nexttrack', () => replay ? seek(Infinity) : jump('next'));
 }
 
 // Fin d'un enregistrement : un podcast est marqué comme écouté, puis retour au direct
@@ -513,10 +537,10 @@ async function poll() {
 }
 
 $('play').addEventListener('click', () => toggle());
-$('start').addEventListener('click', () => seek(0));
+$('start').addEventListener('click', () => replay ? seek(0) : jump('previous'));
 $('back').addEventListener('click', () => seek(position() - 15));
 $('forward').addEventListener('click', () => seek(position() + 15));
-$('end').addEventListener('click', () => seek(Infinity));
+$('end').addEventListener('click', () => replay ? seek(Infinity) : jump('next'));
 $('volume').addEventListener('input', e => { audio.volume = e.target.value ** 2; });
 audio.volume = $('volume').value ** 2;
 document.querySelector('[data-kind="podcast"]').addEventListener('click', () => ask('podcast'));
@@ -554,6 +578,66 @@ async function loadThemes() {
     $('theme').append(...themes.map(t => new Option(t, t)));
 }
 loadThemes().catch(console.error);
+
+// Change le morceau à l'antenne : 'previous', 'next' ou 'play/<identifiant>'
+async function jump(action) {
+    const mine = ++ticket;
+    clearTimeout(retryTimer);
+    replay = false;
+    wanted = true;
+    blocked = false;
+    try {
+        const next = await api(`/api/music/${action}`, 'POST');
+        if (mine !== ticket) return;
+        if (next.type === 'wait') return tune();
+        await play(next);
+    } catch (e) {
+        console.error(e);
+        $('info').textContent = 'Impossible de changer de morceau.';
+        if (mine === ticket) tune();
+    }
+}
+
+let tracks = [];
+
+function showTracks() {
+    // Sans accents ni majuscules : « helene » trouve « Hélène »
+    const plain = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+    const wantedWords = plain($('search').value).split(/\s+/);
+    const found = tracks.filter(t => {
+        const text = plain(`${t.title} ${t.artist} ${t.album}`);
+        return wantedWords.every(word => text.includes(word));
+    });
+    $('tracks').replaceChildren(...found.map(track => {
+        const button = document.createElement('button');
+        button.dataset.id = track.id;
+        const detail = document.createElement('small');
+        detail.textContent = [track.artist, track.album].filter(Boolean).join(' · ');
+        button.append(track.title, detail);
+        button.addEventListener('click', () => jump(`play/${track.id}`));
+        return button;
+    }));
+    if (!found.length) message('Aucun morceau trouvé.');
+    markCurrent();
+}
+
+function message(text) {
+    $('tracks').replaceChildren(Object.assign(document.createElement('p'), { textContent: text }));
+}
+
+// Chargé à l'ouverture du volet : les morceaux ajoutés depuis apparaissent
+$('library').addEventListener('toggle', async () => {
+    if (!$('library').open) return;
+    if (!tracks.length) message('Lecture de la bibliothèque…');
+    try {
+        tracks = await api('/api/tracks');
+        showTracks();
+    } catch (e) {
+        console.error(e);
+        message('Serveur injoignable.');
+    }
+});
+$('search').addEventListener('input', showTracks);
 
 const checkboxes = () => [...$('feeds').querySelectorAll('input')];
 

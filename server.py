@@ -54,6 +54,25 @@ def create_app(station: Station) -> Flask:
             return jsonify(station.peek())
         return jsonify(station.live(request.args.get("after", type=int)))
 
+    @app.get("/api/tracks")
+    def tracks():
+        return jsonify(station.library.catalog())
+
+    @app.post("/api/music/next")
+    def next_track():
+        return jsonify(station.next_track())
+
+    @app.post("/api/music/previous")
+    def previous_track():
+        return jsonify(station.previous_track())
+
+    @app.post("/api/music/play/<track_id>")
+    def play_track(track_id):
+        item = station.play_track(track_id)
+        if item is None:
+            abort(404)
+        return jsonify(item)
+
     @app.post("/api/flash")
     def flash():
         item = station.replay_flash()
