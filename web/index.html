@@ -137,6 +137,9 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
 /* --- Podcast --- */
 #player { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 #podcast-title { overflow-wrap: anywhere; }
+#report { border-radius: 12px; border: 1px solid var(--line); }
+#report summary { padding: 10px 12px; cursor: pointer; font-size: 0.9rem; }
+#report-text { padding: 0 12px 12px; font-size: 0.8rem; color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
 </style>
 </head>
 <body>
@@ -215,6 +218,10 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
                     <a class="action" href="/download/podcast" download
                        aria-label="Télécharger le podcast en MP3" title="Télécharger en MP3">⬇ MP3</a>
                 </div>
+                <details id="report" hidden>
+                    <summary>🔎 Chiffres à vérifier</summary>
+                    <div id="report-text"></div>
+                </details>
             </div>
             <h2>Nouveau podcast</h2>
             <select id="theme" aria-label="Thème du prochain podcast">
@@ -545,6 +552,24 @@ function progress(kind) {
     return '';
 }
 
+// Le rapport ne change qu'avec le podcast : on ne le demande qu'une fois par épisode
+let reportFor = null;
+async function loadReport(id) {
+    if (reportFor === id) return;
+    reportFor = id;
+    $('report').hidden = true;
+    $('report').open = false;
+    try {
+        const { text } = await api('/api/podcast/report');
+        if (reportFor !== id) return;
+        $('report-text').textContent = text || '';
+        $('report').hidden = !text;
+    } catch (e) {
+        console.error(e);
+        reportFor = null;   // nouvel essai au prochain passage
+    }
+}
+
 async function poll() {
     try {
         status = await api('/api/status');
@@ -565,6 +590,7 @@ async function poll() {
             $('podcast-state').textContent = ready.heard ? 'Dernier podcast' : 'À écouter';
             $('podcast-title').textContent = ready.title;
             $('listen').textContent = ready.heard ? '🔁 Réécouter' : '▶ Écouter';
+            loadReport(ready.id);
         }
 
         $('news-info').textContent = progress('news');

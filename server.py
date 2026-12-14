@@ -117,6 +117,10 @@ def create_app(station: Station) -> Flask:
             abort(404)
         return jsonify(item)
 
+    @app.get("/api/podcast/report")
+    def podcast_report():
+        return jsonify(text=station.podcast_report())
+
     @app.post("/api/podcast/heard/<segment_id>")
     def podcast_heard(segment_id):
         station.podcast_heard(segment_id)

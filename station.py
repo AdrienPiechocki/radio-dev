@@ -20,6 +20,9 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from mutagen import MutagenError
+from mutagen.id3 import ID3, SYLT, TIT2, TPE1, USLT, ID3NoHeaderError
+
 from feeds import check_feed
 
 log = logging.getLogger("radio")
@@ -96,6 +99,58 @@ def join_audio(files: list[Path], target: Path) -> Path | None:
         os.replace(tmp, target)
     except (OSError, subprocess.SubprocessError) as e:
         log.warning(f"Assemblage impossible : {e}")
+        tmp.unlink(missing_ok=True)
+        return None
+    return target
+
+
+def read_vtt(path: Path) -> list[tuple[float, str]]:
+    """Sous-titres : (début en secondes, texte). Liste vide si le fichier est illisible."""
+    try:
+        blocks = re.split(r"\n\s*\n", path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        log.warning(f"Sous-titres illisibles ({path.name}) : {e}")
+        return []
+    cues = []
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines()]
+        for i, line in enumerate(lines):
+            match = re.match(r"(?:(\d+):)?(\d+):(\d+)[.,](\d+)\s*-->", line)
+            if match:
+                hours, minutes, seconds, fraction = match.groups()
+                start = int(hours or 0) * 3600 + int(minutes) * 60 + float(f"{seconds}.{fraction}")
+                cues.append((start, " ".join(lines[i + 1:])))
+                break
+    return cues
+
+
+def lrc_time(seconds: float) -> str:
+    minutes, centiseconds = divmod(round(seconds * 100), 6000)
+    return f"[{minutes:02d}:{centiseconds // 100:02d}.{centiseconds % 100:02d}]"
+
+
+def tag_audio(audio: Path, target: Path, cues: list[tuple[float, str]], title: str, artist: str) -> Path | None:
+    """Copie le MP3 avec ses sous-titres dans les étiquettes ID3, pour les lecteurs qui les affichent."""
+    if target.is_file():
+        return target
+    tmp = target.with_name(f"{uuid.uuid4().hex}.tmp.mp3")
+    try:
+        shutil.copy(audio, tmp)
+        try:
+            tags = ID3(tmp)
+        except ID3NoHeaderError:
+            tags = ID3()
+        tags.add(TIT2(encoding=3, text=title))
+        tags.add(TPE1(encoding=3, text=artist))
+        # Au format LRC : beaucoup de lecteurs ne suivent les paroles que sous cette forme
+        tags.add(USLT(encoding=1, lang="fra", desc="", text="\n".join(f"{lrc_time(t)}{text}" for t, text in cues)))
+        # La forme synchronisée de la norme, en millisecondes
+        tags.add(SYLT(encoding=1, lang="fra", format=2, type=1, desc="",
+                      text=[(text, round(t * 1000)) for t, text in cues]))
+        tags.save(tmp, v2_version=3)
+        os.replace(tmp, target)
+    except (OSError, MutagenError) as e:
+        log.warning(f"Sous-titres non intégrés : {e}")
         tmp.unlink(missing_ok=True)
         return None
     return target
@@ -300,6 +355,7 @@ class Generators:
         project = self.config.podcast_generator
         self._clear(project, "podcast")
         (project / "podcast_text.txt").unlink(missing_ok=True)
+        (project / "podcast_a_verifier.txt").unlink(missing_ok=True)
 
         # Un sujet précis sert tel quel de titre ; sinon le générateur en trouve un, dans le thème choisi ou au hasard
         choice = [subject] if subject else ["--theme", theme] if theme else []
@@ -308,6 +364,9 @@ class Generators:
         title = lines[1].removeprefix("TOPIC: ").strip() if len(lines) > 1 else "Podcast"
         main = self._collect(project, "podcast", out_dir, "Podcast")
         shutil.move(project / "podcast_text.txt", out_dir / "podcast.txt")
+        report = project / "podcast_a_verifier.txt"
+        if report.exists():
+            shutil.move(report, out_dir / "a_verifier.txt")
 
         return title, [main]
 
@@ -473,6 +532,17 @@ class Station:
             podcast = self._latest_podcast()
             return self._segment_item(podcast) if podcast else None
 
+    def podcast_report(self) -> str | None:
+        """Les chiffres que le générateur n'a pas retrouvés dans ses sources, pour le dernier podcast."""
+        with self.lock:
+            podcast = self._latest_podcast()
+        if podcast is None:
+            return None
+        try:
+            return (self.segment_dir / podcast["id"] / "a_verifier.txt").read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return None
+
     def podcast_heard(self, segment_id: str) -> None:
         with self.lock:
             segment = self._segment(segment_id)
@@ -494,6 +564,15 @@ class Station:
         audio = files[0] if len(files) == 1 else join_audio(files, folder / "complet.mp3")
         if audio is None:
             return None
+        # Les sous-titres de chaque partie, décalés de la durée des précédentes
+        cues, offset = [], 0.0
+        for part in segment["parts"]:
+            if part["vtt"]:
+                cues += [(offset + start, text) for start, text in read_vtt(folder / part["vtt"])]
+            offset += part["duration"]
+        if cues:
+            tagged = tag_audio(audio, folder / "telechargement.mp3", cues, segment["title"], ARTISTS[kind])
+            audio = tagged or audio
         title = f"{datetime.fromtimestamp(segment['created']):%Y-%m-%d}"
         if kind == "podcast":
             title += " " + re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", segment["title"]).strip()

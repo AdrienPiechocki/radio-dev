@@ -6,10 +6,12 @@ from unittest import mock
 from datetime import datetime
 from pathlib import Path
 
+from mutagen.id3 import ID3
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import feeds  # noqa: E402
 from server import create_app  # noqa: E402
-from station import Config, Station  # noqa: E402
+from station import Config, Station, read_vtt, tag_audio  # noqa: E402
 
 
 class FakeLibrary:
@@ -246,6 +248,30 @@ class StationTest(unittest.TestCase):
             self.assertEqual(self.station.status()["subject"], shown)
             self.work()
             self.assertEqual(self.generators.choice, expected)
+
+    def test_download_carries_the_subtitles(self):
+        folder = self.config.data_dir
+        (folder / "a.vtt").write_text("WEBVTT\n\n1\n00:00:00.100 --> 00:00:04.000\nBonjour.\n\n"
+                                      "2\n00:01:05.500 --> 00:01:09.000\nÉté.\n", encoding="utf-8")
+        cues = read_vtt(folder / "a.vtt")
+        self.assertEqual(cues, [(0.1, "Bonjour."), (65.5, "Été.")])
+        audio = folder / "a.mp3"
+        audio.write_bytes(b"son")
+        tagged = tag_audio(audio, folder / "b.mp3", cues, "Titre", "Chronique IA")
+        tags = ID3(tagged)
+        self.assertEqual(tags.getall("USLT")[0].text, "[00:00.10]Bonjour.\n[01:05.50]Été.")
+        self.assertEqual(tags.getall("SYLT")[0].text, [("Bonjour.", 100), ("Été.", 65500)])
+        self.assertTrue(tagged.read_bytes().endswith(b"son"))
+        self.assertEqual(audio.read_bytes(), b"son")   # le fichier écouté sur la page ne change pas
+
+    def test_figure_report_reaches_the_page(self):
+        client = create_app(self.station).test_client()
+        self.assertIsNone(client.get("/api/podcast/report").get_json()["text"])
+        self.station.request("podcast")
+        self.work()
+        segment = self.station._latest_podcast()
+        (self.station.segment_dir / segment["id"] / "a_verifier.txt").write_text("- douze essais", encoding="utf-8")
+        self.assertEqual(client.get("/api/podcast/report").get_json()["text"], "- douze essais")
 
     def test_web_app_files(self):
         client = create_app(self.station).test_client()

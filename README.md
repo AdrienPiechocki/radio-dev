@@ -21,7 +21,8 @@ radio-web/
 - **Aucune génération automatique.** Un flash ou un podcast n'est généré que si tu le demandes avec son bouton.
 - **Un flash info par jour** (météo puis actualités), lancé par son bouton et réécoutable toute la journée. « Régénérer » le refait avec les actualités du moment.
 - Les sources du flash se cochent sur la page, parmi les flux de `config.toml` et ceux que tu ajoutes (adresse publique d'un flux RSS ou Atom). Le choix est retenu par le serveur.
-- « ⬇ MP3 » télécharge le flash du jour (météo et actualités en un seul fichier) ou le dernier podcast.
+- « ⬇ MP3 » télécharge le flash du jour (météo et actualités en un seul fichier) ou le dernier podcast. Les sous-titres sont dans le fichier (étiquettes ID3), pour les lecteurs qui affichent les paroles.
+- Sous le podcast, « Chiffres à vérifier » liste les phrases dont un chiffre n'est pas confirmé par les sources. Ce contrôle se trompe parfois et laisse passer des erreurs.
 - ⏮ et ⏭ passent au morceau précédent ou suivant, -15 et +15 se déplacent dedans, et l'onglet Musique lance le morceau de ton choix.
 - Seule la musique s'enchaîne : rien d'autre ne démarre sans que tu le demandes.
 - Pour le prochain podcast, tu peux choisir un thème dans la liste (l'IA trouve le sujet) ou taper un sujet précis, qui sert tel quel de titre. Sinon, le thème est tiré au hasard.
