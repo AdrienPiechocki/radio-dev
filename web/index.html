@@ -77,9 +77,10 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
     background: #2a2a33;
     border: 1px solid rgba(255,255,255,0.08);
 }
+.requests #again { flex: 0 0 auto; padding: 10px 14px; }
 .requests button:disabled { opacity: 0.45; cursor: default; }
-#live, #player { width: 100%; margin-top: 12px; }
-#live { padding: 8px; border-radius: 12px; background: #2a2a33; }
+#music, #player { width: 100%; margin-top: 12px; }
+#music { padding: 8px; border-radius: 12px; background: #2a2a33; }
 #player { display: flex; gap: 8px; }
 #player button { border-radius: 12px; padding: 12px; }
 #listen { flex: 1; background: var(--accent); color: var(--bg-dark); font-weight: 600; }
@@ -147,14 +148,14 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
 
     <div class="controls">
         <button id="start" class="seek" aria-label="Revenir au début" title="Revenir au début">⏮</button>
-        <button id="back" class="seek" aria-label="Reculer de 15 secondes" title="Reculer de 15 secondes" hidden>-15</button>
+        <button id="back" class="seek" aria-label="Reculer de 15 secondes" title="Reculer de 15 secondes">-15</button>
         <button id="play" aria-label="Lecture ou pause">▶</button>
-        <button id="forward" class="seek" aria-label="Avancer de 15 secondes" title="Avancer de 15 secondes" hidden>+15</button>
+        <button id="forward" class="seek" aria-label="Avancer de 15 secondes" title="Avancer de 15 secondes">+15</button>
         <button id="end" class="seek" aria-label="Aller à la fin" title="Aller à la fin">⏭</button>
     </div>
     <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7" aria-label="Volume">
 
-    <button id="live" hidden>📻 Retour au direct</button>
+    <button id="music" hidden>📻 Retour à la musique</button>
     <div id="player" hidden>
         <button id="listen"></button>
         <button id="discard" aria-label="Supprimer ce podcast">🗑️</button>
@@ -183,6 +184,7 @@ input[type=range] { width: 200px; margin-top: 14px; accent-color: var(--secondar
            aria-label="Sujet précis du prochain podcast" enterkeyhint="go">
     <div class="requests">
         <button id="flash">📰 Flash du jour</button>
+        <button id="again" aria-label="Régénérer le flash du jour" title="Régénérer le flash du jour" hidden>🔄</button>
         <button data-kind="podcast">🎙️ Nouveau podcast</button>
     </div>
     <div id="info"></div>
@@ -196,8 +198,8 @@ const audio = $('audio');
 const NAMES = { news: 'flash info', podcast: 'podcast' };
 const BLOCKED = 'Lecture automatique bloquée par le navigateur : touche la page pour écouter.';
 
-let item = null;       // ce qui passe : l'antenne, ou la réécoute du flash
-let replay = false;
+let item = null;       // ce qui est chargé : un morceau, le flash ou le podcast
+let replay = false;    // flash ou podcast, et non la musique
 let partIndex = 0;
 let cues = [];
 let wanted = false;    // l'utilisateur veut écouter
@@ -206,8 +208,7 @@ let errorCount = 0;
 let retryTimer = null;
 let status = null;
 let blocked = false;   // le navigateur a refusé la lecture automatique
-let fetchedAt = 0;     // quand la position de l'antenne a été reçue
-let peeking = false;
+let resumeAt = 0;      // position dans la partie, pour reprendre après une coupure
 
 async function api(path, method = 'GET', body = null) {
     const headers = { 'X-Radio': '1' };
@@ -221,21 +222,28 @@ async function api(path, method = 'GET', body = null) {
     return response.json();
 }
 
-// Se (re)brancher sur l'antenne. 'after' : ce qui vient de se terminer
-async function tune(after = null) {
+// Position dans le morceau, gardée pour reprendre au même endroit après un rechargement de la page
+function savedPosition(seq) {
+    const saved = JSON.parse(localStorage.getItem('music') || 'null');
+    return saved?.seq === seq ? saved.time : 0;
+}
+
+// Charger la musique, là où on l'avait laissée. 'after' : le morceau qui vient de se terminer
+async function load(after = null) {
     const mine = ++ticket;
     clearTimeout(retryTimer);
     replay = false;
     item = null;
+    audio.pause();
     try {
-        const next = await api(`/api/live${after ? `?after=${after}` : ''}`, 'POST');
+        const next = await api(`/api/current${after ? `?after=${after}` : ''}`, 'POST');
         if (mine !== ticket) return;
         if (next.type === 'wait') {
             $('title').textContent = 'Rien à diffuser pour le moment';
             retryLater();
             return;
         }
-        await play(next);
+        await play(next, savedPosition(next.seq));
     } catch (e) {
         console.error(e);
         $('info').textContent = 'Serveur injoignable, nouvel essai…';
@@ -245,14 +253,13 @@ async function tune(after = null) {
 
 function retryLater() {
     clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => { if (wanted) tune(); }, 5000);
+    retryTimer = setTimeout(() => { if (wanted) load(); }, 5000);
 }
 
-// Démarre un élément à la bonne position (offset en secondes depuis son début)
-async function play(next) {
+// Charge un élément à la position donnée (en secondes depuis son début)
+async function play(next, start = 0) {
     item = next;
-    fetchedAt = performance.now();
-    const { index, offset } = locate(item.offset || 0);
+    const { index, offset } = locate(start);
     partIndex = index;
     await playPart(offset);
 }
@@ -277,41 +284,10 @@ function showMetadata() {
     showCover(item.cover);
 }
 
-// En pause, l'antenne continue : on suit le direct sans charger de son
-async function peek() {
-    if (peeking || wanted || replay) return;
-    peeking = true;
-    const mine = ticket;
-    try {
-        const next = await api('/api/live?listen=0', 'POST');
-        if (mine !== ticket || wanted || next.type === 'wait') return;
-        item = next;
-        fetchedAt = performance.now();
-        partIndex = locate(item.offset).index;
-        cues = [];
-        $('subtitles').textContent = '';
-        showMetadata();
-    } catch (e) {
-        console.error(e);
-    } finally {
-        peeking = false;
-    }
-}
-
 function showTime(position, duration) {
     $('elapsed').textContent = format(position);
     $('duration').textContent = format(duration);
     $('fill').style.width = duration ? `${Math.min(100, (position / duration) * 100)}%` : '0';
-}
-
-function tickPaused() {
-    if (wanted || replay || !item) return;
-    const total = item.parts.reduce((sum, p) => sum + p.duration, 0);
-    const position = item.offset + (performance.now() - fetchedAt) / 1000;
-    if (position >= total) return peek();
-    const { index, offset } = locate(position);
-    partIndex = index;
-    showTime(offset, item.parts[index].duration);
 }
 
 async function playPart(offset = 0) {
@@ -321,10 +297,12 @@ async function playPart(offset = 0) {
     showMetadata();
     updateMediaSession();
     refreshButton();
+    resumeAt = offset;
+    showTime(offset, part.duration);
 
     audio.src = part.audio;
     // Une seule fonction à la fois : une ancienne position ne peut pas s'appliquer au fichier suivant
-    audio.onloadedmetadata = () => { if (offset > 1) audio.currentTime = offset; };
+    audio.onloadedmetadata = () => { if (offset > 0) audio.currentTime = offset; };
     if (part.vtt) loadSubtitles(part.vtt);
     if (wanted) {
         try {
@@ -377,15 +355,14 @@ function refreshButton() {
     $('play').textContent = wanted ? '⏸' : '▶';
     if (!wanted) $('label').textContent = 'En pause';
     else if (item) {
-        const mode = replay ? 'À la demande' : 'Direct';
-        $('label').textContent = `${mode} · ${item.parts[partIndex].label}`;
+        const { label } = item.parts[partIndex];
+        $('label').textContent = replay ? `À la demande · ${label}` : label;
     }
-    $('live').hidden = !replay;
-    // Dans un enregistrement, ⏮ et ⏭ vont au début et à la fin ; à l'antenne, ils changent de morceau
-    $('back').hidden = $('forward').hidden = !replay;
-    for (const [id, direct, recorded] of [['start', 'Morceau précédent', 'Revenir au début'],
+    $('music').hidden = !replay;
+    // Dans un enregistrement, ⏮ et ⏭ vont au début et à la fin ; en musique, ils changent de morceau
+    for (const [id, music, recorded] of [['start', 'Morceau précédent', 'Revenir au début'],
                                           ['end', 'Morceau suivant', 'Aller à la fin']]) {
-        $(id).title = replay ? recorded : direct;
+        $(id).title = replay ? recorded : music;
         $(id).setAttribute('aria-label', $(id).title);
     }
 }
@@ -396,13 +373,14 @@ function toggle(play = !wanted) {
     if (!wanted) {
         audio.pause();
         clearTimeout(retryTimer);
-    } else if (replay && item) {
-        audio.play().catch(console.warn);
+    } else if (!item) {
+        load();
+    } else if (audio.error) {
+        playPart(resumeAt);  // la connexion a lâché pendant la pause
     } else {
-        tune();  // un direct ne se met pas en pause : on le reprend là où il en est
+        audio.play().catch(console.warn);
     }
     refreshButton();
-    if (!wanted) peek();
 }
 
 function updateMediaSession() {
@@ -419,13 +397,15 @@ if ('mediaSession' in navigator) {
     navigator.mediaSession.setActionHandler('play', () => toggle(true));
     navigator.mediaSession.setActionHandler('pause', () => toggle(false));
     navigator.mediaSession.setActionHandler('previoustrack', () => replay ? seek(0) : jump('previous'));
+    navigator.mediaSession.setActionHandler('seekbackward', () => seek(position() - 15));
+    navigator.mediaSession.setActionHandler('seekforward', () => seek(position() + 15));
     navigator.mediaSession.setActionHandler('nexttrack', () => replay ? seek(Infinity) : jump('next'));
 }
 
-// Fin d'un enregistrement : un podcast est marqué comme écouté, puis retour au direct
+// Fin d'un enregistrement : un podcast est marqué comme écouté, puis retour à la musique
 function finish() {
     const heard = item.type === 'podcast' ? api(`/api/podcast/heard/${item.id}`, 'POST') : Promise.resolve();
-    heard.catch(console.error).then(() => { tune(); poll(); });
+    heard.catch(console.error).then(() => { load(); poll(); });
 }
 
 // Position depuis le début de l'enregistrement, toutes parties confondues
@@ -434,12 +414,13 @@ function position() {
 }
 
 function seek(target) {
-    if (!replay || !item) return;
+    if (!item) return;
     const { index, offset } = locate(Math.max(0, target));
     if (offset >= item.parts[index].duration) {
         audio.pause();
         wanted = true;
-        finish();
+        if (replay) finish();
+        else load(item.seq);
         return;
     }
     showTime(offset, item.parts[index].duration);
@@ -459,7 +440,7 @@ audio.addEventListener('ended', () => {
     } else if (replay) {
         finish();
     } else {
-        tune(item.seq);
+        load(item.seq);
     }
 });
 
@@ -472,12 +453,14 @@ audio.addEventListener('error', () => {
         $('info').textContent = 'Lecture impossible, vérifie le serveur.';
         return;
     }
-    tune(replay ? null : item.seq);
+    load(replay ? null : item.seq);
 });
 
 audio.addEventListener('timeupdate', () => {
-    if (!wanted && !replay) return;  // en pause, c'est l'horloge de l'antenne qui fait foi
+    if (!item || !audio.readyState) return;
     const t = audio.currentTime;
+    resumeAt = t;
+    if (!replay) localStorage.setItem('music', JSON.stringify({ seq: item.seq, time: position() }));
     // Dans un MP3 à débit variable, le navigateur se place à une ou deux secondes près et peut dépasser
     // la fin : on affiche la durée mesurée par le serveur, sans jamais aller au-delà
     const duration = item?.parts[partIndex].duration || audio.duration;
@@ -487,9 +470,9 @@ audio.addEventListener('timeupdate', () => {
     if ($('subtitles').textContent !== text) $('subtitles').textContent = text;
 });
 
-async function ask(kind) {
+async function ask(kind, again = false) {
     try {
-        const choice = kind === 'podcast' ? { theme: $('theme').value, subject: $('subject').value.trim() } : null;
+        const choice = kind === 'podcast' ? { theme: $('theme').value, subject: $('subject').value.trim() } : { again };
         const { result } = await api(`/api/request/${kind}`, 'POST', choice);
         if (kind === 'podcast' && result === 'queued') $('subject').value = '';
         const messages = { offline: 'PC éteint : impossible de générer pour le moment.',
@@ -510,6 +493,9 @@ async function poll() {
         const flash = $('flash');
         flash.textContent = status.flash ? '▶ Écouter le flash du jour' : '📰 Générer le flash du jour';
         flash.classList.toggle('busy', busy('news'));
+        $('again').hidden = !status.flash;
+        $('again').disabled = busy('news');
+        $('again').classList.toggle('busy', busy('news'));
         const podcast = document.querySelector('[data-kind="podcast"]');
         podcast.classList.toggle('busy', busy('podcast'));
         const ready = status.podcast;
@@ -521,7 +507,7 @@ async function poll() {
         }
 
         $('sources-note').textContent = status.flash
-            ? "Le flash du jour existe déjà : ce choix servira au prochain."
+            ? "Ce choix servira au prochain flash : 🔄 pour refaire celui du jour."
             : 'Au moins une source doit rester cochée.';
 
         const messages = [];
@@ -549,7 +535,7 @@ audio.volume = $('volume').value ** 2;
 document.querySelector('[data-kind="podcast"]').addEventListener('click', () => ask('podcast'));
 $('subject').addEventListener('keydown', e => { if (e.key === 'Enter') ask('podcast'); });
 
-// Joue un contenu en dehors de l'antenne (flash du jour ou podcast)
+// Joue un contenu à la demande (flash du jour ou podcast)
 async function playOnDemand(path) {
     const mine = ++ticket;
     clearTimeout(retryTimer);
@@ -561,16 +547,17 @@ async function playOnDemand(path) {
         await play(content);
     } catch (e) {
         console.error(e);
-        tune();
+        load();
     }
 }
 
 $('flash').addEventListener('click', () => status?.flash ? playOnDemand('/api/flash') : ask('news'));
 $('listen').addEventListener('click', () => playOnDemand('/api/podcast'));
-$('live').addEventListener('click', () => { wanted = true; tune(); });
+$('again').addEventListener('click', () => ask('news', true));
+$('music').addEventListener('click', () => { wanted = true; load(); });
 $('discard').addEventListener('click', async () => {
     if (!status?.podcast || !confirm('Supprimer ce podcast sans l\'écouter ?')) return;
-    if (replay && item?.id === status.podcast.id) tune();
+    if (replay && item?.id === status.podcast.id) load();
     await api(`/api/podcast/discard/${status.podcast.id}`, 'POST');
     poll();
 });
@@ -582,7 +569,7 @@ async function loadThemes() {
 }
 loadThemes().catch(console.error);
 
-// Change le morceau à l'antenne : 'previous', 'next' ou 'play/<identifiant>'
+// Change de morceau : 'previous', 'next' ou 'play/<identifiant>'
 async function jump(action) {
     const mine = ++ticket;
     clearTimeout(retryTimer);
@@ -592,12 +579,12 @@ async function jump(action) {
     try {
         const next = await api(`/api/music/${action}`, 'POST');
         if (mine !== ticket) return;
-        if (next.type === 'wait') return tune();
+        if (next.type === 'wait') return load();
         await play(next);
     } catch (e) {
         console.error(e);
         $('info').textContent = 'Impossible de changer de morceau.';
-        if (mine === ticket) tune();
+        if (mine === ticket) load();
     }
 }
 
@@ -725,7 +712,6 @@ document.addEventListener('click', e => {
     toggle(true);
 }, { capture: true });
 
-setInterval(tickPaused, 500);
 setInterval(poll, 5000);
 poll();
 toggle(true);  // lecture dès l'ouverture de la page

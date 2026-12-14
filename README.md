@@ -15,15 +15,15 @@ radio-web/
 
 ## Fonctionnement
 
-- **Faux direct :** l'antenne avance avec l'horloge. Tu arrives au milieu d'un morceau, et après une pause tu reviens au direct.
+- **Pas de direct :** la pause est une vraie pause. Tu reprends au même endroit, même après avoir rechargé la page ou écouté le flash.
 - Rien n'est calculé ni envoyé quand personne n'écoute.
 - **Aucune génération automatique.** Un flash ou un podcast n'est généré que si tu le demandes avec son bouton.
-- **Un flash info par jour** (météo puis actualités), lancé par son bouton et réécoutable toute la journée.
+- **Un flash info par jour** (météo puis actualités), lancé par son bouton et réécoutable toute la journée. 🔄 le refait avec les actualités du moment.
 - Les sources du flash se cochent sur la page, parmi les flux de `config.toml` et ceux que tu ajoutes (adresse publique d'un flux RSS ou Atom). Le choix est retenu par le serveur.
-- ⏮ et ⏭ passent au morceau précédent ou suivant, et « Choisir la musique » met à l'antenne le morceau de ton choix.
-- L'antenne ne diffuse que de la musique : rien d'autre ne démarre sans que tu le demandes.
+- ⏮ et ⏭ passent au morceau précédent ou suivant, -15 et +15 se déplacent dedans, et « Choisir la musique » lance le morceau de ton choix.
+- Seule la musique s'enchaîne : rien d'autre ne démarre sans que tu le demandes.
 - Pour le prochain podcast, tu peux choisir un thème dans la liste (l'IA trouve le sujet) ou taper un sujet précis, qui sert tel quel de titre. Sinon, le thème est tiré au hasard.
-- **Le podcast ne passe jamais tout seul :** un bouton le lance, puis on revient au direct. Il reste réécoutable jusqu'au suivant.
+- **Le podcast ne passe jamais tout seul :** un bouton le lance, puis on revient à la musique. Il reste réécoutable jusqu'au suivant.
 - Un seul podcast à la fois : pas de nouvelle génération tant qu'un autre se prépare ou n'a pas été écouté (ou supprimé).
 
 ## Raspberry Pi pour la radio, PC pour l'IA

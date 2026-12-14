@@ -48,11 +48,9 @@ def create_app(station: Station) -> Flask:
     def manifest():
         return send_from_directory(ROOT / "web", "manifest.json", mimetype="application/manifest+json")
 
-    @app.post("/api/live")
-    def live():
-        if request.args.get("listen") == "0":
-            return jsonify(station.peek())
-        return jsonify(station.live(request.args.get("after", type=int)))
+    @app.post("/api/current")
+    def current():
+        return jsonify(station.current(request.args.get("after", type=int)))
 
     @app.get("/api/tracks")
     def tracks():
@@ -134,7 +132,8 @@ def create_app(station: Station) -> Flask:
         try:
             body = request.get_json(silent=True)
             body = body if isinstance(body, dict) else {}
-            return jsonify(result=station.request(kind, body.get("subject", ""), body.get("theme", "")))
+            return jsonify(result=station.request(kind, body.get("subject", ""), body.get("theme", ""),
+                                                  body.get("again") is True))
         except ValueError:
             abort(404)
 

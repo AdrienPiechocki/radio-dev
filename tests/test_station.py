@@ -1,4 +1,4 @@
-"""Tests de l'antenne, sans Ollama ni réseau : python -m unittest discover tests"""
+"""Tests de la station, sans Ollama ni réseau : python -m unittest discover tests"""
 import sys
 import tempfile
 import unittest
@@ -48,8 +48,8 @@ class FakeGenerators:
         (out_dir / f"{name}.mp3").write_bytes(b"0123456789")
         return name, [{"label": name, "audio": f"{name}.mp3", "vtt": None, "duration": 100.0}]
 
-    def news(self, out_dir, feeds):
-        self.feeds = feeds
+    def news(self, out_dir, feeds, again=False):
+        self.feeds, self.again = feeds, again
         return self._make(out_dir, "news")
 
     def check_feed(self, url):
@@ -85,64 +85,52 @@ class StationTest(unittest.TestCase):
 
     def listen(self, item):
         """Écoute jusqu'au bout et demande la suite."""
-        self.now = item_end = self.now + sum(p["duration"] for p in item["parts"]) - item["offset"]
-        self.assertGreater(item_end, 0)
-        return self.station.live(item["seq"])
+        return self.station.current(item["seq"])
 
-    def test_tune_in_lands_in_the_middle_of_a_track(self):
-        item = self.station.live()
-        self.assertEqual(item["type"], "music")
-        self.assertTrue(0 <= item["offset"] <= 160)
-
-    def test_the_antenna_moves_with_the_clock(self):
-        first = self.station.live()
-        self.now += 10
-        again = self.station.live()
-        self.assertEqual(again["seq"], first["seq"])
-        self.assertAlmostEqual(again["offset"], first["offset"] + 10, places=3)
+    def test_the_track_waits_for_the_listener(self):
+        first = self.station.current()
         self.now += 3600
-        later = self.station.live()
-        self.assertNotEqual(later["id"], first["id"])
+        self.assertEqual(self.station.current(), first)
 
-    def test_following_items_start_at_the_beginning(self):
-        item = self.listen(self.station.live())
-        self.assertEqual(item["offset"], 0)
+    def test_a_finished_track_is_followed_by_another(self):
+        first = self.station.current()
+        second = self.listen(first)
+        self.assertNotEqual(second["id"], first["id"])
+        self.assertEqual(self.station.current(first["seq"]), second)    # demande en retard : rien ne saute
 
     def test_previous_and_next_follow_the_history(self):
-        first = self.station.live()
+        first = self.station.current()
         self.assertEqual(self.station.previous_track()["id"], first["id"])     # rien avant : au début
         second = self.station.next_track()
         third = self.station.next_track()
         self.assertEqual(self.station.previous_track()["id"], second["id"])
         self.assertEqual(self.station.previous_track()["id"], first["id"])
         self.assertEqual(self.station.next_track()["id"], second["id"])
-        resumed = self.listen(self.station.live())                              # la suite s'enchaîne aussi
-        self.assertEqual((resumed["id"], resumed["offset"]), (third["id"], 0))
+        self.assertEqual(self.listen(self.station.current())["id"], third["id"])   # la suite s'enchaîne aussi
         self.assertNotIn(self.station.next_track()["id"], (first["id"], second["id"], third["id"]))
 
     def test_choose_a_track(self):
-        first = self.station.live()
+        first = self.station.current()
         second = self.station.next_track()
-        self.now += 30
         client = create_app(self.station).test_client()
         ok = {"X-Radio": "1"}
         chosen = client.post(f"/api/music/play/{first['id']}", headers=ok).get_json()
-        self.assertEqual((chosen["id"], chosen["offset"]), (first["id"], 0))
-        self.assertEqual(self.station.live()["seq"], chosen["seq"])             # c'est bien l'antenne
+        self.assertEqual(chosen["id"], first["id"])
+        self.assertEqual(self.station.current()["seq"], chosen["seq"])          # c'est bien le morceau en cours
         self.assertEqual(client.post("/api/music/previous", headers=ok).get_json()["id"], second["id"])
         self.assertEqual(client.post("/api/music/play/inconnu", headers=ok).status_code, 404)
         self.assertEqual(client.post("/api/music/next").status_code, 403)
         self.assertEqual(len(client.get("/api/tracks").get_json()), 2)
 
     def test_nothing_is_generated_automatically(self):
-        item = self.station.live()
+        item = self.station.current()
         for _ in range(10):
             item = self.listen(item)
         self.station.status()
         self.assertTrue(self.station.jobs.empty())
 
     def test_one_flash_per_day_played_on_demand(self):
-        item = self.station.live()
+        item = self.station.current()
         self.assertIsNone(self.station.replay_flash())
         self.assertEqual(self.station.request("news"), "queued")
         self.work()
@@ -150,7 +138,7 @@ class StationTest(unittest.TestCase):
             item = self.listen(item)
             self.assertEqual(item["type"], "music")
         flash = self.station.replay_flash()
-        self.assertEqual((flash["type"], flash["offset"]), ("news", 0))
+        self.assertEqual(flash["type"], "news")
         self.assertEqual(self.station.replay_flash()["id"], flash["id"])
         self.now += 3600
         self.assertEqual(self.station.request("news"), "done_today")
@@ -159,6 +147,28 @@ class StationTest(unittest.TestCase):
         self.assertEqual(self.station.request("news"), "queued")
         self.work()
         self.assertEqual(len(list(self.station.segment_dir.glob("*-news-*"))), 1)
+
+    def test_regenerate_the_flash(self):
+        client = create_app(self.station).test_client()
+        ask = lambda: client.post("/api/request/news", headers={"X-Radio": "1"}, json={"again": True}).get_json()
+        self.station.request("news")
+        self.work()
+        self.assertFalse(self.generators.again)
+        flashes = [self.station.replay_flash()]
+        for _ in range(2):
+            self.now += 60
+            self.assertEqual(ask(), {"result": "queued"})
+            self.work()
+            self.assertTrue(self.generators.again)
+            flashes.append(self.station.replay_flash())
+        self.assertEqual(len({f["id"] for f in flashes}), 3)
+        # Le précédent reste lisible, les plus anciens sont effacés
+        self.assertEqual(sorted(p.name for p in self.station.segment_dir.iterdir()),
+                         sorted(f["id"] for f in flashes[1:]))
+        self.generators.fail = True
+        ask()
+        self.work()
+        self.assertEqual(self.station.replay_flash()["id"], flashes[-1]["id"])
 
     def test_failed_flash_does_not_use_the_daily_quota(self):
         self.generators.fail = True
@@ -169,7 +179,7 @@ class StationTest(unittest.TestCase):
         self.assertEqual(list(self.station.segment_dir.iterdir()), [])
 
     def test_podcast_never_airs_by_itself(self):
-        item = self.station.live()
+        item = self.station.current()
         self.station.request("podcast")
         self.work()
         for _ in range(8):
@@ -184,7 +194,7 @@ class StationTest(unittest.TestCase):
         self.work()
         self.assertEqual(self.station.request("podcast"), "already_waiting")
         first = self.station.play_podcast()
-        self.assertEqual((first["type"], first["offset"]), ("podcast", 0))
+        self.assertEqual(first["type"], "podcast")
         self.assertFalse(self.station.status()["podcast"]["heard"])    # lancé n'est pas écouté
         self.station.podcast_heard(first["id"])
         self.assertEqual(self.station.play_podcast()["id"], first["id"])   # réécoutable
@@ -215,19 +225,6 @@ class StationTest(unittest.TestCase):
             self.assertEqual(self.generators.choice, expected)
             self.station.discard_podcast(self.station.play_podcast()["id"])
 
-    def test_paused_player_follows_the_antenna(self):
-        first = self.station.live()
-        total = first["parts"][0]["duration"]
-        self.now += total - first["offset"] + 5
-        shown = self.station.peek()
-        self.assertEqual((shown["type"], round(shown["offset"])), ("music", 5))
-        self.assertNotEqual(shown["id"], first["id"])
-        self.now += 10
-        self.assertEqual(self.station.peek()["seq"], shown["seq"])
-        resumed = self.station.live()                       # reprise : même morceau
-        self.assertEqual((resumed["seq"], round(resumed["offset"])), (shown["seq"], 15))
-        self.assertEqual(self.listen(resumed)["offset"], 0)
-
     def test_web_app_files(self):
         client = create_app(self.station).test_client()
         for path in ("/manifest.json", "/icon.svg"):
@@ -239,19 +236,19 @@ class StationTest(unittest.TestCase):
         self.generators.online = False
         self.station.refresh_online()
         self.assertEqual(self.station.request("podcast"), "offline")
-        self.assertEqual(self.station.live()["type"], "music")
+        self.assertEqual(self.station.current()["type"], "music")
         self.assertTrue(self.station.jobs.empty())
 
-    def test_antenna_survives_restart(self):
-        first = self.station.live()
+    def test_current_track_survives_restart(self):
+        first = self.station.current()
         self.now += 5
         self.station = self.make()
         self.station.library.tracks[first["id"]] = Path(__file__)
-        self.assertEqual(self.station.live()["seq"], first["seq"])
+        self.assertEqual(self.station.current()["seq"], first["seq"])
 
     def test_without_music(self):
         self.station = self.make(empty=True)
-        self.assertEqual(self.station.live(), {"type": "wait"})
+        self.assertEqual(self.station.current(), {"type": "wait"})
 
     def test_local_settings_override(self):
         d = Path(self.tmp.name)
@@ -314,7 +311,7 @@ class StationTest(unittest.TestCase):
         self.work()
         client = create_app(self.station).test_client()
         ok = {"X-Radio": "1"}
-        self.assertEqual(client.post("/api/live").status_code, 403)
+        self.assertEqual(client.post("/api/current").status_code, 403)
         self.assertEqual(client.get("/", base_url="http://evil.example").status_code, 403)
         url = client.post("/api/flash", headers=ok).get_json()["parts"][0]["audio"]
         partial = client.get(url, headers={"Range": "bytes=2-4"})
