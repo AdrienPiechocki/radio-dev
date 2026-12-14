@@ -478,7 +478,10 @@ audio.addEventListener('error', () => {
 audio.addEventListener('timeupdate', () => {
     if (!wanted && !replay) return;  // en pause, c'est l'horloge de l'antenne qui fait foi
     const t = audio.currentTime;
-    showTime(t, audio.duration);
+    // Dans un MP3 à débit variable, le navigateur se place à une ou deux secondes près et peut dépasser
+    // la fin : on affiche la durée mesurée par le serveur, sans jamais aller au-delà
+    const duration = item?.parts[partIndex].duration || audio.duration;
+    showTime(Math.min(t, duration), duration);
     const cue = cues.find(c => t >= c.start && t <= c.end);
     const text = cue ? cue.text : '';
     if ($('subtitles').textContent !== text) $('subtitles').textContent = text;
