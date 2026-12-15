@@ -11,7 +11,7 @@ from mutagen.id3 import ID3
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import feeds  # noqa: E402
 from server import create_app  # noqa: E402
-from station import Config, Station, read_vtt, tag_audio  # noqa: E402
+from station import Cancelled, Config, Station, read_vtt, tag_audio  # noqa: E402
 
 
 class FakeLibrary:
@@ -43,6 +43,12 @@ class FakeGenerators:
 
     def available(self):
         return self.online
+
+    def reset(self):
+        pass
+
+    def cancel(self):
+        self.cancelled = True
 
     def _make(self, out_dir, name):
         if self.fail:
@@ -170,6 +176,28 @@ class StationTest(unittest.TestCase):
         ask()
         self.work()
         self.assertEqual(self.station.replay_flash()["id"], flashes[-1]["id"])
+
+    def test_cancel_queued_generation(self):
+        self.station.request("podcast")
+        self.assertTrue(self.station.cancel("podcast"))
+        self.assertFalse(self.station.cancel("podcast"))
+        self.work()
+        self.assertIsNone(self.station.status()["podcast"])
+        self.assertEqual(self.station.status()["errors"], {})
+        self.assertEqual(self.station.request("podcast"), "queued")
+        self.work()
+        self.assertIsNotNone(self.station.status()["podcast"])
+
+    def test_cancel_running_generation_is_not_an_error(self):
+        def interrupted(out_dir, subject="", theme=""):
+            self.station.cancel("podcast")
+            raise Cancelled()
+        self.generators.podcast = interrupted
+        self.station.request("podcast")
+        self.work()
+        self.assertTrue(self.generators.cancelled)
+        status = self.station.status()
+        self.assertEqual((status["errors"], status["running"], status["queued"]), ({}, None, []))
 
     def test_failed_flash_does_not_use_the_daily_quota(self):
         self.generators.fail = True

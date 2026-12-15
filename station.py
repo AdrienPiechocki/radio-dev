@@ -289,6 +289,10 @@ class Library:
 # ---------------------------
 # Génération
 # ---------------------------
+class Cancelled(Exception):
+    """Génération annulée par l'utilisateur (ce n'est pas un échec)."""
+
+
 class Generators:
     """Lance radio-generator et podcast-generator et range leurs fichiers."""
 
@@ -296,6 +300,7 @@ class Generators:
         self.config = config
         self.log_dir = config.data_dir / "logs"
         self._process: subprocess.Popen | None = None
+        self._cancelled = threading.Event()
 
     def check_feed(self, url: str) -> str:
         return check_feed(url)
@@ -320,6 +325,15 @@ class Generators:
         if process and process.poll() is None:
             os.killpg(process.pid, signal.SIGTERM)
 
+    def reset(self) -> None:
+        """Avant une nouvelle génération : oublie une annulation précédente."""
+        self._cancelled.clear()
+
+    def cancel(self) -> None:
+        """Annule la génération en cours : arrête ses processus, _run lève Cancelled."""
+        self._cancelled.set()
+        self.stop()
+
     def _run(self, project: Path, args: list[str], log_name: str, env: dict | None = None) -> None:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         log_file = self.log_dir / f"{log_name}.log"
@@ -327,6 +341,8 @@ class Generators:
             env = {"OLLAMA_HOST": self.config.ollama_host, **(env or {})}
         if self.config.voix_url:
             env = {"VOIX_URL": self.config.voix_url, **(env or {})}
+        if self._cancelled.is_set():
+            raise Cancelled()
         with open(log_file, "wb") as out:
             # Priorité basse et groupe de processus dédié pour pouvoir tout arrêter
             self._process = subprocess.Popen(
@@ -340,6 +356,8 @@ class Generators:
                 os.killpg(self._process.pid, signal.SIGKILL)
                 self._process.wait()
                 raise RuntimeError(f"Génération trop longue, arrêtée (voir {log_file})")
+        if self._cancelled.is_set():
+            raise Cancelled()
         if code != 0:
             raise RuntimeError(f"Échec de la génération (code {code}, voir {log_file})")
 
@@ -716,6 +734,19 @@ class Station:
             log.info(f"Génération demandée : {kind}")
             return "queued"
 
+    def cancel(self, kind: str) -> bool:
+        """Annule une génération en attente ou en cours. Faux s'il n'y en a pas."""
+        if kind not in KINDS:
+            raise ValueError(f"Type inconnu : {kind}")
+        with self.lock:
+            if kind not in self.pending:
+                return False
+            self.pending.discard(kind)   # une demande en attente sera ignorée par run_job
+            if self.running == kind:
+                self.generators.cancel()
+            log.info(f"Génération annulée : {kind}")
+            return True
+
     def refresh_online(self) -> bool:
         """Vérifie qu'Ollama répond. Hors du verrou : l'appel peut durer quelques secondes."""
         online = self.generators.available()
@@ -740,13 +771,19 @@ class Station:
             }
 
     def run_job(self, kind: str) -> None:
+        with self.lock:
+            if kind not in self.pending:   # annulée pendant l'attente
+                return
         if not self.refresh_online():
             # Ce n'est pas un échec : on pourra redemander quand la machine sera allumée
             with self.lock:
                 self.pending.discard(kind)
             return
         with self.lock:
+            if kind not in self.pending:   # annulée pendant la vérification
+                return
             self.running = kind
+            self.generators.reset()
         segment_id = f"{datetime.fromtimestamp(self.clock()):%Y%m%d-%H%M%S}-{kind}-{uuid.uuid4().hex[:6]}"
         out_dir = self.segment_dir / segment_id
         try:
@@ -769,6 +806,8 @@ class Station:
                 self.errors.pop(kind, None)
                 self._save_state()
             log.info(f"Prêt : {title}")
+        except Cancelled:
+            shutil.rmtree(out_dir, ignore_errors=True)
         except Exception as e:
             log.exception(f"Génération « {kind} » en échec")
             shutil.rmtree(out_dir, ignore_errors=True)

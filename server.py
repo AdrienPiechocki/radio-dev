@@ -126,6 +126,13 @@ def create_app(station: Station) -> Flask:
         station.podcast_heard(segment_id)
         return jsonify(ok=True)
 
+    @app.post("/api/cancel/<kind>")
+    def cancel(kind):
+        try:
+            return jsonify(cancelled=station.cancel(kind))
+        except ValueError:
+            abort(404)
+
     @app.post("/api/request/<kind>")
     def ask(kind):
         try:

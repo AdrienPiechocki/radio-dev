@@ -196,6 +196,7 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
                 <a id="download-news-mp4" class="action" href="/download/news?format=mp4" download hidden
                    aria-label="Télécharger le flash avec sous-titres" title="Avec sous-titres, pour les lecteurs vidéo">⬇ MP4</a>
             </div>
+            <button id="cancel-news" class="action" hidden>✖ Annuler</button>
             <div id="news-info" class="note" role="status"></div>
             <details id="sources">
                 <summary>Sources du flash <span id="count"></span></summary>
@@ -234,6 +235,7 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
             <input id="subject" type="text" maxlength="150" placeholder="ou un sujet précis (facultatif)"
                    aria-label="Sujet précis du prochain podcast" enterkeyhint="go">
             <button id="create" class="action">🎙️ Générer le podcast</button>
+            <button id="cancel-podcast" class="action" hidden>✖ Annuler</button>
             <div id="podcasts-info" class="note" role="status"></div>
         </section>
     </div>
@@ -545,6 +547,18 @@ async function ask(kind, again = false) {
     }
 }
 
+async function cancel(kind) {
+    try {
+        await api(`/api/cancel/${kind}`, 'POST');
+        await poll();
+    } catch (e) {
+        console.error(e);
+        $('info').textContent = 'Serveur injoignable.';
+    }
+}
+$('cancel-news').addEventListener('click', () => cancel('news'));
+$('cancel-podcast').addEventListener('click', () => cancel('podcast'));
+
 // Où en est la génération demandée, à afficher dans son onglet
 function progress(kind) {
     if (status.running === kind) {
@@ -598,6 +612,8 @@ async function poll() {
             loadReport(ready.id);
         }
 
+        $('cancel-news').hidden = !busy('news');
+        $('cancel-podcast').hidden = !busy('podcast');
         $('news-info').textContent = progress('news');
         $('podcasts-info').textContent = progress('podcast');
         $('tab-news').classList.toggle('dot', busy('news'));
