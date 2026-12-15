@@ -48,6 +48,7 @@ class Config:
     articles: int = 8
     lang: str = "fr"
     ollama_host: str = ""           # vide : Ollama de cette machine
+    voix_url: str = ""              # vide : voix edge-tts ; sinon serveur de voix personnalisée (voir README)
     generation_timeout: int = 1800
     port: int = 8090
     allowed_hosts: tuple[str, ...] = ()
@@ -299,12 +300,17 @@ class Generators:
         return check_feed(url)
 
     def available(self) -> bool:
-        """Ollama répond-il ? La machine qui l'héberge peut être éteinte."""
+        """Ollama (et la voix, si configurée) répondent-ils ? Leur machine peut être éteinte."""
         host = self.config.ollama_host or os.getenv("OLLAMA_HOST") or "127.0.0.1:11434"
         url = host if "://" in host else f"http://{host}"
+        checks = [f"{url.rstrip('/')}/api/version"]
+        if self.config.voix_url:  # la voix est sur une machine qui peut aussi être éteinte
+            checks.append(f"{self.config.voix_url.rstrip('/')}/version")
         try:
-            with urllib.request.urlopen(f"{url.rstrip('/')}/api/version", timeout=3):
-                return True
+            for check in checks:
+                with urllib.request.urlopen(check, timeout=3):
+                    pass
+            return True
         except (OSError, ValueError):
             return False
 
@@ -318,6 +324,8 @@ class Generators:
         log_file = self.log_dir / f"{log_name}.log"
         if self.config.ollama_host:
             env = {"OLLAMA_HOST": self.config.ollama_host, **(env or {})}
+        if self.config.voix_url:
+            env = {"VOIX_URL": self.config.voix_url, **(env or {})}
         with open(log_file, "wb") as out:
             # Priorité basse et groupe de processus dédié pour pouvoir tout arrêter
             self._process = subprocess.Popen(

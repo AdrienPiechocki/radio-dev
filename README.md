@@ -67,6 +67,21 @@ La musique se place dans `~/Musique` sur le Pi, par exemple depuis le PC :
 
 Puis, toujours sur le Pi, suivre les sections « Accès par Tailscale » et « Démarrage automatique ».
 
+## Voix personnalisée (facultatif)
+
+Par défaut la voix est celle d'`edge-tts`. Avec `voix_url` dans `config.local.toml`, `radio-dev` demande aux
+générateurs de passer par un serveur de synthèse vocale (français seulement ; protocole décrit dans le README de
+`radio-generator`), par exemple tournant sur le PC à côté d'Ollama :
+
+```bash
+# sur le PC (le serveur n'écoute qu'en local ; jamais de tailscale funnel : il n'a pas d'authentification)
+sudo tailscale serve --bg --tcp 8123 tcp://127.0.0.1:8123
+# sur le Pi
+echo 'voix_url = "http://IP_DU_PC:8123"' >> config.local.toml
+```
+
+PC éteint, il n'y a pas de nouvelle génération, comme pour Ollama : pas de repli sur `edge-tts`.
+
 ## Prérequis
 
 - Linux, Python 3.11+, `ffmpeg`

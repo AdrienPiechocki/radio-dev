@@ -323,6 +323,14 @@ class StationTest(unittest.TestCase):
         (d / "c.local.toml").write_text('ollama_host="http://100.64.0.1:11434"\n')
         self.assertEqual(Config.load(d / "c.toml").ollama_host, "http://100.64.0.1:11434")
 
+    def test_voice_url_is_optional_and_local(self):
+        d = Path(self.tmp.name)
+        (d / "c.toml").write_text('music_dir="m"\ndata_dir="d"\nradio_generator="r"\n'
+                                  'podcast_generator="p"\n[feeds]\n')
+        self.assertEqual(Config.load(d / "c.toml").voix_url, "")
+        (d / "c.local.toml").write_text('voix_url="http://100.64.0.1:8123"\n')
+        self.assertEqual(Config.load(d / "c.toml").voix_url, "http://100.64.0.1:8123")
+
     def test_flash_uses_the_selected_feeds(self):
         self.assertTrue(self.station.select_feeds(["Sports", "Inconnu"]))
         self.station.request("news")
