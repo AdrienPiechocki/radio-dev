@@ -17,6 +17,9 @@ ollama_host = ""
 # serveur est éteint, il n'y a pas de génération (pas de repli sur edge-tts).
 voix_url = ""
 
+# Niveau sonore des flashs et podcasts, en LUFS (-16 : standard radio ; -24 : nettement plus doux)
+loudness = -16
+
 # Génération
 generation_timeout = 1800
 

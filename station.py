@@ -48,6 +48,7 @@ class Config:
     articles: int = 8
     lang: str = "fr"
     ollama_host: str = ""           # vide : Ollama de cette machine
+    loudness: float = -16.0         # niveau cible des paroles, en LUFS (plus bas = plus faible)
     voix_url: str = ""              # vide : voix edge-tts ; sinon serveur de voix personnalisée (voir README)
     generation_timeout: int = 1800
     port: int = 8090
@@ -350,7 +351,7 @@ class Generators:
         audio = out_dir / f"{stem}.mp3"
         result = subprocess.run(
             ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(source),
-             "-af", "loudnorm=I=-16:TP=-1.5", "-ar", "44100", "-b:a", "128k", str(audio)],
+             "-af", f"loudnorm=I={self.config.loudness}:TP=-1.5", "-ar", "44100", "-b:a", "128k", str(audio)],
             timeout=600,
         )
         if result.returncode != 0:

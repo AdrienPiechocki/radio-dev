@@ -328,6 +328,7 @@ class StationTest(unittest.TestCase):
         (d / "c.toml").write_text('music_dir="m"\ndata_dir="d"\nradio_generator="r"\n'
                                   'podcast_generator="p"\n[feeds]\n')
         self.assertEqual(Config.load(d / "c.toml").voix_url, "")
+        self.assertEqual(Config.load(d / "c.toml").loudness, -16.0)
         (d / "c.local.toml").write_text('voix_url="http://100.64.0.1:8123"\n')
         self.assertEqual(Config.load(d / "c.toml").voix_url, "http://100.64.0.1:8123")
 
