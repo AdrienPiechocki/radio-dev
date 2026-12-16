@@ -310,14 +310,18 @@ class StationTest(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"mp4")
         self.assertEqual(sorted(folder.glob("*.tmp.*")), [])
 
-    def test_figure_report_reaches_the_page(self):
+    def test_podcast_sources_reach_the_page(self):
         client = create_app(self.station).test_client()
-        self.assertIsNone(client.get("/api/podcast/report").get_json()["text"])
+        self.assertEqual(client.get("/api/podcast/sources").get_json()["sources"], [])
         self.station.request("podcast")
         self.work()
         segment = self.station._latest_podcast()
-        (self.station.segment_dir / segment["id"] / "a_verifier.txt").write_text("- douze essais", encoding="utf-8")
-        self.assertEqual(client.get("/api/podcast/report").get_json()["text"], "- douze essais")
+        (self.station.segment_dir / segment["id"] / "sources.txt").write_text(
+            "=== Partie 1 ===\nTitre: Une page\nSource: https://exemple.fr/a\nTexte.\n\n"
+            "=== Partie 2 ===\nTitre: Une page\nSource: https://exemple.fr/a\nTexte.\n\n"
+            "Titre: Piège\nSource: javascript:alert(1)\n", encoding="utf-8")
+        self.assertEqual(client.get("/api/podcast/sources").get_json()["sources"],
+                         [{"title": "Une page", "url": "https://exemple.fr/a"}])
 
     def test_web_app_files(self):
         client = create_app(self.station).test_client()

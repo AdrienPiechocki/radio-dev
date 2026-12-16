@@ -423,7 +423,7 @@ class Generators:
         project = self.config.podcast_generator
         self._clear(project, "podcast")
         (project / "podcast_text.txt").unlink(missing_ok=True)
-        (project / "podcast_a_verifier.txt").unlink(missing_ok=True)
+        (project / "podcast_sources.txt").unlink(missing_ok=True)
 
         # Un sujet précis sert tel quel de titre ; sinon le générateur en trouve un, dans le thème choisi ou au hasard
         choice = [subject] if subject else ["--theme", theme] if theme else []
@@ -432,11 +432,15 @@ class Generators:
         title = lines[1].removeprefix("TOPIC: ").strip() if len(lines) > 1 else "Podcast"
         main = self._collect(project, "podcast", out_dir, "Podcast")
         shutil.move(project / "podcast_text.txt", out_dir / "podcast.txt")
-        report = project / "podcast_a_verifier.txt"
-        if report.exists():
-            shutil.move(report, out_dir / "a_verifier.txt")
+        sources = project / "podcast_sources.txt"
+        if sources.exists():
+            shutil.move(sources, out_dir / "sources.txt")
 
         return title, [main]
+
+
+# Une page dans podcast_sources.txt : son titre, puis son adresse
+SOURCE_ENTRY = re.compile(r"^Titre: (.*)\nSource: (https?://\S+)$", re.MULTILINE)
 
 
 def clean_subject(subject: str) -> str:
@@ -600,16 +604,19 @@ class Station:
             podcast = self._latest_podcast()
             return self._segment_item(podcast) if podcast else None
 
-    def podcast_report(self) -> str | None:
-        """Les chiffres que le générateur n'a pas retrouvés dans ses sources, pour le dernier podcast."""
+    def podcast_sources(self) -> list[dict]:
+        """Les pages web données au modèle pour le dernier podcast, chacune une fois."""
         with self.lock:
             podcast = self._latest_podcast()
         if podcast is None:
-            return None
+            return []
         try:
-            return (self.segment_dir / podcast["id"] / "a_verifier.txt").read_text(encoding="utf-8")
+            text = (self.segment_dir / podcast["id"] / "sources.txt").read_text(encoding="utf-8")
         except (OSError, ValueError):
-            return None
+            return []
+        # Seules les adresses web deviennent des liens
+        pages = {url: title.strip() or url for title, url in SOURCE_ENTRY.findall(text)}
+        return [{"title": title, "url": url} for url, title in pages.items()]
 
     def podcast_heard(self, segment_id: str) -> None:
         with self.lock:

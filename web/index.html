@@ -139,7 +139,10 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
 #podcast-title { overflow-wrap: anywhere; }
 #report { border-radius: 12px; border: 1px solid var(--line); }
 #report summary { padding: 10px 12px; cursor: pointer; font-size: 0.9rem; }
-#report-text { padding: 0 12px 12px; font-size: 0.8rem; color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+#report-links { margin: 0; padding: 0 12px 12px 28px; font-size: 0.8rem; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+#report-links li { padding: 3px 0; }
+#report-links a { color: var(--secondary); }
+#report-links small { display: block; color: var(--text-dim); }
 </style>
 </head>
 <body>
@@ -224,8 +227,8 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
                        aria-label="Télécharger le podcast avec sous-titres" title="Avec sous-titres, pour les lecteurs vidéo">⬇ MP4</a>
                 </div>
                 <details id="report" hidden>
-                    <summary>🔎 Faits à vérifier</summary>
-                    <div id="report-text"></div>
+                    <summary>🔗 Sources</summary>
+                    <ul id="report-links"></ul>
                 </details>
             </div>
             <h2>Nouveau podcast</h2>
@@ -570,7 +573,7 @@ function progress(kind) {
     return '';
 }
 
-// Le rapport ne change qu'avec le podcast : on ne le demande qu'une fois par épisode
+// Les sources ne changent qu'avec le podcast : on ne les demande qu'une fois par épisode
 let reportFor = null;
 async function loadReport(id) {
     if (reportFor === id) return;
@@ -578,10 +581,18 @@ async function loadReport(id) {
     $('report').hidden = true;
     $('report').open = false;
     try {
-        const { text } = await api('/api/podcast/report');
+        const { sources } = await api('/api/podcast/sources');
         if (reportFor !== id) return;
-        $('report-text').textContent = text || '';
-        $('report').hidden = !text;
+        // Titres et adresses viennent du web : jamais interprétés comme du HTML
+        $('report-links').replaceChildren(...sources.map(({ title, url }) => {
+            const link = Object.assign(document.createElement('a'),
+                { href: url, textContent: title, target: '_blank', rel: 'noopener noreferrer' });
+            const site = Object.assign(document.createElement('small'), { textContent: new URL(url).hostname });
+            const item = document.createElement('li');
+            item.append(link, site);
+            return item;
+        }));
+        $('report').hidden = !sources.length;
     } catch (e) {
         console.error(e);
         reportFor = null;   // nouvel essai au prochain passage
