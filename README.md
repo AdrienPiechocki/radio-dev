@@ -40,7 +40,7 @@ pas de nouveaux flashs.
 Ollama reste inchangé ; Tailscale le rend accessible à tes seuls appareils :
 
 ```bash
-ollama pull gemma3n   # flash info
+ollama pull gemma4:latest   # flash info
 ollama pull gemma4:26b-a4b-it-qat    # podcasts (16 Go)
 sudo tailscale serve --bg --tcp 11434 tcp://127.0.0.1:11434
 tailscale ip -4             # l'adresse à reporter sur le Pi
@@ -85,7 +85,7 @@ PC éteint, il n'y a pas de nouvelle génération, comme pour Ollama : pas de re
 ## Prérequis
 
 - Linux, Python 3.11+, `ffmpeg`
-- [Ollama](https://ollama.com) avec `gemma3n` (flash info) et `gemma4:26b-a4b-it-qat` (podcasts), sur cette machine ou une autre (voir ci-dessus)
+- [Ollama](https://ollama.com) avec `gemma4:latest` (flash info) et `gemma4:26b-a4b-it-qat` (podcasts), sur cette machine ou une autre (voir ci-dessus)
 - Une connexion internet (actualités, météo, recherche et voix `edge-tts`)
 
 ## Lancement
