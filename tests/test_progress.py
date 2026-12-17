@@ -26,6 +26,24 @@ class ProgressTest(unittest.TestCase):
             self.assertTrue(previous < start < end <= 100, label)
             previous = start
 
+    def test_long_podcast_follows_its_log(self):
+        log, previous = [], -1
+        for message, label in (("Langue sélectionnée : FR", "Choix du sujet"), ("\n🎯 Topic: le bio\n", "Préparation"),
+                               ("🔎 Recherche sur les sujets liés...", "Recherche élargie"),
+                               ("📋 Génération du plan...", "Plan"),
+                               ("🗂️ Plan détaillé 1/5 : a", "Plan détaillé, partie 1/5"),
+                               ("🗂️ Plan détaillé 5/5 : e", "Plan détaillé, partie 5/5"),
+                               ("✍️ Section 1/25 : a", "Rédaction, sous-partie 1/25"),
+                               ("✍️ Section 25/25 : y", "Rédaction, sous-partie 25/25"),
+                               ("🎙️ Génération de l'intro...", "Introduction"), ("🔚 Fin", "Conclusion"),
+                               ("🔎 Vérification des faits...", "Vérification des faits"),
+                               ("🎙️ Génération de l'audio...", "Voix")):
+            log.append(message)
+            start, end, _, found = step_of("podcast-long", lines(*log))
+            self.assertEqual(found, label)
+            self.assertTrue(previous < start < end <= 100, label)
+            previous = start
+
     def test_news_counts_articles(self):
         post = "HTTP Request: POST http://pc/api/chat"
         log = ["Filtre publicitaire : x"]

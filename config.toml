@@ -22,6 +22,7 @@ loudness = -16
 
 # Génération
 generation_timeout = 1800
+long_generation_timeout = 21600   # podcast au format long
 
 # Réseau : par défaut le serveur n'écoute qu'en local
 listen = ["127.0.0.1"]

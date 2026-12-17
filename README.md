@@ -28,6 +28,7 @@ radio-web/
 - Pour que le déplacement dans un morceau tombe juste, les MP3 sont envoyés dans un conteneur MP4 (même son, sans réencodage). Ces copies sont faites à la première écoute et gardées dans les données de la radio.
 - Seule la musique s'enchaîne : rien d'autre ne démarre sans que tu le demandes.
 - Pour le prochain podcast, tu peux choisir un thème dans la liste (l'IA trouve le sujet) ou taper un sujet précis, qui sert tel quel de titre. Sinon, le thème est tiré au hasard.
+- La case « Format long » demande un podcast d'environ 50 minutes, plus fouillé (`--format long` de podcast-generator). Sa génération prend plusieurs heures, pendant lesquelles un flash demandé attend son tour ; elle est arrêtée au bout de `long_generation_timeout` secondes (6 h).
 - **Le podcast ne passe jamais tout seul :** un bouton le lance, puis on revient à la musique. Il reste réécoutable jusqu'au suivant.
 - Un seul podcast gardé : on peut en générer un nouveau à tout moment, il remplace le précédent, écouté ou non.
 

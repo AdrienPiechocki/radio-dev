@@ -50,6 +50,9 @@ input:not([type=range], [type=checkbox]), select {
     border: 1px solid var(--line);
 }
 
+.option { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.option small { color: var(--text-dim); }
+
 /* --- Lecteur --- */
 #now { text-align: center; }
 header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
@@ -259,6 +262,10 @@ body.generating { padding-bottom: 92px; }
             </select>
             <input id="subject" type="text" maxlength="150" placeholder="ou un sujet précis (facultatif)"
                    aria-label="Sujet précis du prochain podcast" enterkeyhint="go">
+            <label class="option">
+                <input id="long" type="checkbox">
+                Format long <small>environ 50 min d'écoute, plusieurs heures de génération</small>
+            </label>
             <button id="create" class="action">🎙️ Générer le podcast</button>
             <button id="cancel-podcast" class="action" hidden>✖ Annuler</button>
             <div id="podcasts-info" class="note" role="status"></div>
@@ -645,9 +652,12 @@ audio.addEventListener('timeupdate', () => {
 
 async function ask(kind, again = false) {
     try {
-        const choice = kind === 'podcast' ? { theme: $('theme').value, subject: $('subject').value.trim() } : { again };
+        const choice = kind === 'podcast' ? { theme: $('theme').value, subject: $('subject').value.trim(), long: $('long').checked } : { again };
         const { result } = await api(`/api/request/${kind}`, 'POST', choice);
-        if (kind === 'podcast' && result === 'queued') $('subject').value = '';
+        if (kind === 'podcast' && result === 'queued') {
+            $('subject').value = '';
+            $('long').checked = false;   // le format long se redemande à chaque fois
+        }
         const messages = { offline: 'PC éteint : impossible de générer pour le moment.',
                            done_today: 'Le flash du jour existe déjà.' };
         await poll();

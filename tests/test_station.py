@@ -74,8 +74,8 @@ class FakeGenerators:
     def themes(self):
         return ["Les Vikings", "Les déserts"]
 
-    def podcast(self, out_dir, subject="", theme=""):
-        self.choice = (subject, theme)
+    def podcast(self, out_dir, subject="", theme="", long=False):
+        self.choice, self.long = (subject, theme), long
         return self._make(out_dir, "podcast")
 
 
@@ -195,7 +195,7 @@ class StationTest(unittest.TestCase):
         self.assertIsNotNone(self.station.status()["podcast"])
 
     def test_cancel_running_generation_is_not_an_error(self):
-        def interrupted(out_dir, subject="", theme=""):
+        def interrupted(out_dir, subject="", theme="", long=False):
             self.station.cancel("podcast")
             raise Cancelled()
         self.generators.podcast = interrupted
@@ -282,6 +282,13 @@ class StationTest(unittest.TestCase):
             self.assertEqual(self.station.status()["subject"], shown)
             self.work()
             self.assertEqual(self.generators.choice, expected)
+
+    def test_long_format_is_asked_each_time(self):
+        client = create_app(self.station).test_client()
+        for body, expected in (({"long": True}, True), ({}, False), ({"long": "oui"}, False)):
+            client.post("/api/request/podcast", headers={"X-Radio": "1"}, json=body)
+            self.work()
+            self.assertIs(self.generators.long, expected)
 
     def test_download_carries_the_subtitles(self):
         folder = self.config.data_dir

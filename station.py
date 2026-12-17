@@ -53,6 +53,7 @@ class Config:
     loudness: float = -16.0         # niveau cible des paroles, en LUFS (plus bas = plus faible)
     voix_url: str = ""              # vide : voix edge-tts ; sinon serveur de voix personnalisée (voir README)
     generation_timeout: int = 1800
+    long_generation_timeout: int = 21600   # un podcast au format long prend plusieurs heures
     online_lyrics: bool = True     # chercher les paroles des morceaux sur lrclib.net
     port: int = 8090
     allowed_hosts: tuple[str, ...] = ()
@@ -341,9 +342,9 @@ class Generators:
         if stage is None:
             return None
         log_text = ""
-        if stage in ("news", "podcast"):
+        if stage in ("news", "podcast", "podcast-long"):
             try:
-                log_text = (self.log_dir / f"{stage}.log").read_text(encoding="utf-8", errors="replace")
+                log_text = (self.log_dir / f"{stage.removesuffix('-long')}.log").read_text(encoding="utf-8", errors="replace")
             except OSError:
                 pass
         start, end, usual, label = step_of(stage, log_text)
@@ -385,7 +386,9 @@ class Generators:
         self._cancelled.set()
         self.stop()
 
-    def _run(self, project: Path, args: list[str], log_name: str, env: dict | None = None) -> None:
+    def _run(self, project: Path, args: list[str], log_name: str, env: dict | None = None,
+             long: bool = False) -> None:
+        timeout = self.config.long_generation_timeout if long else self.config.generation_timeout
         self.log_dir.mkdir(parents=True, exist_ok=True)
         log_file = self.log_dir / f"{log_name}.log"
         if self.config.ollama_host:
@@ -395,7 +398,7 @@ class Generators:
         if self._cancelled.is_set():
             raise Cancelled()
         with open(log_file, "wb") as out:
-            self._stage = log_name      # le journal précédent vient d'être vidé
+            self._stage = f"{log_name}-long" if long else log_name      # le journal précédent vient d'être vidé
             # Priorité basse et groupe de processus dédié pour pouvoir tout arrêter
             self._process = subprocess.Popen(
                 ["nice", "-n", "10", "bash", str(project / "run.sh"), *args],
@@ -403,7 +406,7 @@ class Generators:
                 env={**os.environ, **(env or {})}, start_new_session=True,
             )
             try:
-                code = self._process.wait(timeout=self.config.generation_timeout)
+                code = self._process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 os.killpg(self._process.pid, signal.SIGKILL)
                 self._process.wait()
@@ -423,7 +426,7 @@ class Generators:
         result = subprocess.run(
             ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(source),
              "-af", f"loudnorm=I={self.config.loudness}:TP=-1.5", "-ar", "44100", "-b:a", "128k", str(audio)],
-            timeout=600,
+            timeout=1800,
         )
         if result.returncode != 0:
             shutil.copy(source, audio)
@@ -472,7 +475,8 @@ class Generators:
             log.warning(f"Liste des thèmes illisible : {e}")
             return []
 
-    def podcast(self, out_dir: Path, subject: str = "", theme: str = "") -> tuple[str, list[dict]]:
+    def podcast(self, out_dir: Path, subject: str = "", theme: str = "",
+                long: bool = False) -> tuple[str, list[dict]]:
         project = self.config.podcast_generator
         self._clear(project, "podcast")
         (project / "podcast_text.txt").unlink(missing_ok=True)
@@ -480,7 +484,9 @@ class Generators:
 
         # Un sujet précis sert tel quel de titre ; sinon le générateur en trouve un, dans le thème choisi ou au hasard
         choice = [subject] if subject else ["--theme", theme] if theme else []
-        self._run(project, ["--lang", self.config.lang, *choice], "podcast")
+        if long:
+            choice = ["--format", "long", *choice]
+        self._run(project, ["--lang", self.config.lang, *choice], "podcast", long=long)
         lines = (project / "podcast_text.txt").read_text(encoding="utf-8").splitlines()
         title = lines[1].removeprefix("TOPIC: ").strip() if len(lines) > 1 else "Podcast"
         main = self._collect(project, "podcast", out_dir, "Podcast")
@@ -524,6 +530,7 @@ class Station:
         self.errors: dict[str, str] = {}
         self.subject = ""                   # sujet précis du podcast en préparation
         self.theme = ""                     # ou thème choisi dans la liste
+        self.long = False                   # au format long
         self.again = False                  # le flash en préparation refait celui du jour
         self.online = True                  # Ollama joignable
         self.state = self._load_state()
@@ -789,7 +796,8 @@ class Station:
             return urls or list(every.values())
 
     # --- génération : uniquement sur demande ---
-    def request(self, kind: str, subject: str = "", theme: str = "", again: bool = False) -> str:
+    def request(self, kind: str, subject: str = "", theme: str = "", again: bool = False,
+                long: bool = False) -> str:
         if kind not in KINDS:
             raise ValueError(f"Type inconnu : {kind}")
         with self.lock:
@@ -805,6 +813,7 @@ class Station:
             if kind == "podcast":
                 self.subject = clean_subject(subject)
                 self.theme = theme if theme in self.generators.themes() else ""
+                self.long = long
             self.pending.add(kind)
             self.jobs.put((KINDS.index(kind), kind))
             log.info(f"Génération demandée : {kind}")
@@ -868,7 +877,7 @@ class Station:
             if kind == "news":
                 title, parts = self.generators.news(out_dir, self._selected_urls(), self.again)
             else:
-                title, parts = self.generators.podcast(out_dir, self.subject, self.theme)
+                title, parts = self.generators.podcast(out_dir, self.subject, self.theme, self.long)
             with self.lock:
                 # Un seul flash et un seul podcast gardés : le nouveau efface le précédent
                 keep = []
