@@ -147,6 +147,14 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
 #feed-error, #sources-note { padding: 0 12px 10px; }
 #feed-error { color: #ff8a80; }
 
+/* --- Progression de la génération, en bas de la page --- */
+body.generating { padding-bottom: 92px; }
+#generation { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--card-bg); border-top: 1px solid var(--line); }
+#generation > div { max-width: 460px; margin: 0 auto; }
+#generation p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 0.8rem; color: var(--text-dim); }
+#generation-bar { height: 6px; border-radius: 3px; background: #333; overflow: hidden; }
+#generation-fill { width: 0; height: 100%; background: var(--secondary); transition: width 1s linear; }
+
 /* --- Podcast --- */
 #player { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 #podcast-title { overflow-wrap: anywhere; }
@@ -258,6 +266,15 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
     </div>
     <audio id="audio"></audio>
 </main>
+
+<div id="generation" hidden>
+    <div>
+        <p><span id="generation-step"></span><span id="generation-percent"></span></p>
+        <div id="generation-bar" role="progressbar" aria-label="Avancement de la génération" aria-valuemin="0" aria-valuemax="100">
+            <div id="generation-fill"></div>
+        </div>
+    </div>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -664,6 +681,30 @@ function progress(kind) {
     return '';
 }
 
+// Barre du bas : la génération en cours, quel que soit l'onglet affiché
+let generating = null;
+function showGeneration() {
+    const { running, progress: done, queued } = status;
+    $('generation').hidden = !running;
+    document.body.classList.toggle('generating', !!running);
+    // Une nouvelle génération repart de zéro sans que la barre recule à l'écran
+    if (running !== generating) {
+        generating = running;
+        $('generation-fill').style.transition = 'none';
+        $('generation-fill').style.width = '0';
+        $('generation-fill').offsetWidth;
+        $('generation-fill').style.transition = '';
+    }
+    if (!running) return;
+    const names = { news: 'Flash info', podcast: 'Podcast' };
+    const next = queued.length ? ` (puis ${queued.map(k => names[k].toLowerCase()).join(', ')})` : '';
+    const percent = done?.percent ?? 0;
+    $('generation-step').textContent = `${names[running]} · ${done?.step ?? 'Démarrage'}${next}`;
+    $('generation-percent').textContent = `${percent} %`;
+    $('generation-fill').style.width = `${percent}%`;
+    $('generation-bar').setAttribute('aria-valuenow', percent);
+}
+
 // Les sources ne changent qu'avec le podcast : on ne les demande qu'une fois par épisode
 let reportFor = null;
 async function loadReport(id) {
@@ -693,6 +734,7 @@ async function loadReport(id) {
 async function poll() {
     try {
         status = await api('/api/status');
+        showGeneration();
         const busy = kind => status.running === kind || status.queued.includes(kind);
         const flash = $('flash');
         flash.textContent = status.flash ? '▶ Écouter le flash du jour' : '📰 Générer le flash du jour';

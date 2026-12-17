@@ -25,6 +25,7 @@ from mutagen.id3 import ID3, SYLT, TIT2, TPE1, USLT, ID3NoHeaderError
 
 import lyrics
 from feeds import check_feed
+from progress import step_of
 
 log = logging.getLogger("radio")
 
@@ -331,6 +332,25 @@ class Generators:
         self.log_dir = config.data_dir / "logs"
         self._process: subprocess.Popen | None = None
         self._cancelled = threading.Event()
+        self._stage: str | None = None      # étape en cours, pour la barre de progression
+        self._step: tuple = (None, 0.0)     # dernière plage atteinte, et depuis quand
+
+    def progress(self) -> dict | None:
+        """Pourcentage et nom de l'étape en cours, ou rien avant le lancement du générateur."""
+        stage = self._stage
+        if stage is None:
+            return None
+        log_text = ""
+        if stage in ("news", "podcast"):
+            try:
+                log_text = (self.log_dir / f"{stage}.log").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+        start, end, usual, label = step_of(stage, log_text)
+        if self._step[0] != start:
+            self._step = (start, time.monotonic())
+        done = min(0.95, (time.monotonic() - self._step[1]) / usual)
+        return {"percent": int(start + (end - start) * done), "step": label}
 
     def check_feed(self, url: str) -> str:
         return check_feed(url)
@@ -358,6 +378,7 @@ class Generators:
     def reset(self) -> None:
         """Avant une nouvelle génération : oublie une annulation précédente."""
         self._cancelled.clear()
+        self._stage, self._step = None, (None, 0.0)
 
     def cancel(self) -> None:
         """Annule la génération en cours : arrête ses processus, _run lève Cancelled."""
@@ -374,6 +395,7 @@ class Generators:
         if self._cancelled.is_set():
             raise Cancelled()
         with open(log_file, "wb") as out:
+            self._stage = log_name      # le journal précédent vient d'être vidé
             # Priorité basse et groupe de processus dédié pour pouvoir tout arrêter
             self._process = subprocess.Popen(
                 ["nice", "-n", "10", "bash", str(project / "run.sh"), *args],
@@ -396,6 +418,7 @@ class Generators:
         source = project / f"{stem}.wav"
         if not source.exists():
             raise RuntimeError(f"Fichier attendu absent : {source.name}")
+        self._stage = f"{stem}-mix"
         audio = out_dir / f"{stem}.mp3"
         result = subprocess.run(
             ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(source),
@@ -816,6 +839,7 @@ class Station:
             return {
                 "online": self.online,
                 "running": self.running,
+                "progress": self.generators.progress() if self.running else None,
                 "queued": sorted(self.pending - {self.running}),
                 "errors": dict(self.errors),
                 "flash": self._todays_flash() is not None,

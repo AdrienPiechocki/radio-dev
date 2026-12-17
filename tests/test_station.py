@@ -50,6 +50,9 @@ class FakeGenerators:
     def reset(self):
         pass
 
+    def progress(self):
+        return {"percent": 40, "step": "Voix"}
+
     def cancel(self):
         self.cancelled = True
 
