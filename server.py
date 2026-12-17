@@ -171,10 +171,10 @@ def create_app(station: Station) -> Flask:
 
     @app.get("/media/music/<track_id>")
     def music(track_id):
-        path = station.library.tracks.get(track_id)
-        if path is None or not path.is_file():
+        path = station.music_file(track_id)
+        if path is None:
             abort(404)
-        return send_file(path, conditional=True)
+        return send_file(path, conditional=True, mimetype="audio/mp4" if path.suffix == ".mp4" else None)
 
     @app.get("/media/cover/<track_id>")
     def cover(track_id):

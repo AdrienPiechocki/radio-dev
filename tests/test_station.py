@@ -1,4 +1,7 @@
 """Tests de la station, sans Ollama ni réseau : python -m unittest discover tests"""
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,7 +14,7 @@ from mutagen.id3 import ID3
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import feeds  # noqa: E402
 from server import create_app  # noqa: E402
-from station import Cancelled, Config, Station, read_vtt, tag_audio  # noqa: E402
+from station import Cancelled, Config, Station, read_vtt, seekable, tag_audio  # noqa: E402
 
 
 class FakeLibrary:
@@ -427,6 +430,21 @@ class StationTest(unittest.TestCase):
                      "/media/music/..%2f..%2fetc%2fpasswd"):
             self.assertEqual(client.get(path).status_code, 404, path)
         self.assertEqual(client.post("/api/request/x", headers=ok).status_code, 404)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg absent")
+    def test_mp3_is_served_as_seekable_mp4(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, cache = Path(folder, "a.mp3"), Path(folder, "cache")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=1", "-q:a", "4", str(source)],
+                           check=True)
+            first = seekable(source, cache, "id")
+            self.assertEqual(first.suffix, ".mp4")
+            self.assertEqual(seekable(source, cache, "id"), first)
+            os.utime(source, (0, 0))                    # remplacé par un fichier plus ancien
+            second = seekable(source, cache, "id")
+            self.assertEqual(list(cache.iterdir()), [second])
+            source.write_bytes(b"pas un mp3")
+            self.assertEqual(seekable(source, cache, "id"), source)
 
 
 if __name__ == "__main__":

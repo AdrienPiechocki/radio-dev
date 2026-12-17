@@ -109,6 +109,34 @@ def join_audio(files: list[Path], target: Path) -> Path | None:
     return target
 
 
+def seekable(source: Path, cache_dir: Path, key: str) -> Path:
+    """Copie MP4 d'un MP3, au son identique : dans un MP3 à débit variable, le navigateur se place à
+    plusieurs secondes près, et les paroles ne correspondent plus. En cas d'échec, le fichier d'origine."""
+    if source.suffix.lower() != ".mp3":
+        return source
+    stat = source.stat()
+    # Un morceau remplacé donne un autre nom, même si sa date est plus ancienne
+    target = cache_dir / f"{key}-{stat.st_mtime_ns}-{stat.st_size}.mp4"
+    if target.is_file():
+        return target
+    tmp = cache_dir / f"{uuid.uuid4().hex}.tmp.mp4"
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        for old in cache_dir.glob(f"{key}-*.mp4"):
+            old.unlink(missing_ok=True)
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(source),
+             "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart", str(tmp)],
+            timeout=120, check=True,
+        )
+        os.replace(tmp, target)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning(f"Copie pour le déplacement impossible ({source.name}) : {e}")
+        tmp.unlink(missing_ok=True)
+        return source
+    return target
+
+
 def read_vtt(path: Path) -> list[tuple[float, str]]:
     """Sous-titres : (début en secondes, texte). Liste vide si le fichier est illisible."""
     try:
@@ -541,6 +569,13 @@ class Station:
         tags = self.library.tags(track_id)
         return lyrics.find(path, self.config.data_dir / "lyrics" / f"{track_id}.json", tags["title"], tags["artist"], tags["album"],
                            self.library.duration(track_id), self.config.online_lyrics)
+
+    def music_file(self, track_id: str) -> Path | None:
+        """Le fichier à envoyer au lecteur, ou rien si le morceau n'existe pas."""
+        path = self.library.tracks.get(track_id)
+        if path is None or not path.is_file():
+            return None
+        return seekable(path, self.config.data_dir / "seekable", track_id)
 
     def _next_item(self) -> dict | None:
         # Après un retour en arrière, on retrouve d'abord les morceaux qui suivaient

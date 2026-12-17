@@ -25,6 +25,7 @@ radio-web/
 - Sous le podcast, « Sources » donne les liens des pages web qui ont servi à l'écrire. Le texte est généré par une IA et peut contenir des erreurs.
 - ⏮ et ⏭ passent au morceau précédent ou suivant, -15 et +15 se déplacent dedans (on peut aussi cliquer ou glisser sur la barre de progression), et l'onglet Musique lance le morceau de ton choix.
 - Les paroles des morceaux s'affichent sous le lecteur quand elles existent. Synchronisées, on voit la ligne précédente, la ligne chantée et la suivante, et un clic sur une ligne s'y rend. Elles viennent d'un fichier `.lrc` du même nom que le morceau, sinon de [LRCLIB](https://lrclib.net) : le titre, l'artiste, l'album et la durée lui sont alors envoyés (`online_lyrics = false` pour l'éviter). Si l'artiste du fichier n'a que le texte, une version synchronisée de même durée et dont le texte se retrouve dans le sien est reprise sous un autre nom. Le résultat est gardé dans les données de la radio.
+- Pour que le déplacement dans un morceau tombe juste, les MP3 sont envoyés dans un conteneur MP4 (même son, sans réencodage). Ces copies sont faites à la première écoute et gardées dans les données de la radio.
 - Seule la musique s'enchaîne : rien d'autre ne démarre sans que tu le demandes.
 - Pour le prochain podcast, tu peux choisir un thème dans la liste (l'IA trouve le sujet) ou taper un sujet précis, qui sert tel quel de titre. Sinon, le thème est tiré au hasard.
 - **Le podcast ne passe jamais tout seul :** un bouton le lance, puis on revient à la musique. Il reste réécoutable jusqu'au suivant.
