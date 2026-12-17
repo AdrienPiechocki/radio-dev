@@ -539,7 +539,7 @@ class Station:
         if path is None or not path.is_file():
             return None
         tags = self.library.tags(track_id)
-        return lyrics.find(path, self.config.data_dir / "lyrics" / f"{track_id}.json", tags["title"], tags["artist"],
+        return lyrics.find(path, self.config.data_dir / "lyrics" / f"{track_id}.json", tags["title"], tags["artist"], tags["album"],
                            self.library.duration(track_id), self.config.online_lyrics)
 
     def _next_item(self) -> dict | None:
