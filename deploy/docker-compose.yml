@@ -1,4 +1,4 @@
-# Publie la radio à travers un Traefik existant, pour les seuls appareils Tailscale.
+# Publie la radio à travers un Traefik existant, pour le réseau local et Tailscale.
 # La radio tourne hors Docker : ce petit relais nginx la rend visible à Traefik.
 services:
   radio-proxy:
@@ -17,9 +17,9 @@ services:
       - "traefik.http.routers.radio.rule=Host(`${RADIO_HOST:-radio.adrien-dev.fr}`)"
       - "traefik.http.routers.radio.entrypoints=websecure"
       - "traefik.http.routers.radio.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.radio.middlewares=radio-tailscale-only"
-      # Refuse tout ce qui ne vient pas du réseau Tailscale
-      - "traefik.http.middlewares.radio-tailscale-only.ipallowlist.sourcerange=100.64.0.0/10"
+      - "traefik.http.routers.radio.middlewares=radio-lan"
+      # Refuse tout ce qui ne vient ni du réseau local ni de Tailscale
+      - "traefik.http.middlewares.radio-lan.ipallowlist.sourcerange=192.168.1.0/24,100.64.0.0/10"
       - "traefik.http.services.radio.loadbalancer.server.port=80"
 
 networks:

@@ -114,7 +114,10 @@ Ne pas utiliser `tailscale funnel`, qui rendrait la radio publique.
 Pour une adresse comme `radio.adrien-dev.fr`, avec un Traefik déjà en place sur le Pi (réseau `proxy`,
 certificats par défi DNS) :
 
-1. Dans le DNS, faire pointer le nom vers l'adresse **Tailscale** du Pi (`tailscale ip -4`), sans proxy Cloudflare.
+1. Dans le DNS, faire pointer le nom vers l'adresse **locale** du Pi (ici `192.168.1.20`), sans proxy Cloudflare.
+   Pour que Tailscale y accède aussi hors de la maison, annoncer cette adresse depuis le Pi
+   (`sudo tailscale set --advertise-routes=192.168.1.20/32`), puis approuver la route dans la console Tailscale.
+   Un client Linux doit en plus l'accepter : `sudo tailscale set --accept-routes`.
 2. Dans `config.local.toml`, ajouter la passerelle du réseau `proxy`
    (`docker network inspect proxy --format '{{(index .IPAM.Config 0).Gateway}}'`) et le nom d'hôte :
 
@@ -127,7 +130,7 @@ certificats par défi DNS) :
    `sudo ufw allow from 172.18.0.0/16 to 172.18.0.1 port 8095 proto tcp`
 4. Redémarrer la radio, puis lancer le relais : `docker compose -f deploy/docker-compose.yml up -d`
 
-Seuls les appareils Tailscale sont acceptés.
+Seuls le réseau local (`192.168.1.0/24`, à adapter) et les appareils Tailscale sont acceptés.
 
 ## Lecture automatique
 
