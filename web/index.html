@@ -54,6 +54,13 @@ input:not([type=range], [type=checkbox]), select {
 .option small { color: var(--text-dim); }
 .option input:not(:checked) ~ small { display: none; }   /* ne vaut que pour le format long */
 
+.option:has(input:not(:checked)) + #plan { display: none; }
+#plan summary { cursor: pointer; }
+#plan-parts { padding-left: 22px; margin: 8px 0; }
+#plan-parts li { margin-bottom: 14px; }
+#plan-parts input { margin-bottom: 6px; }
+#plan-parts button { font-size: 0.8rem; padding: 4px 10px; border-radius: 10px; }
+
 /* --- Lecteur --- */
 #now { text-align: center; }
 header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
@@ -267,6 +274,12 @@ body.generating { padding-bottom: 92px; }
                 <input id="long" type="checkbox">
                 Format long <small>environ 50 min d'écoute, plusieurs heures de génération</small>
             </label>
+            <details id="plan">
+                <summary>📝 Mon plan (facultatif)</summary>
+                <p class="note">Sans plan, l'IA le construit. Avec un plan, indique aussi un sujet précis.</p>
+                <ol id="plan-parts"></ol>
+                <button id="add-part" type="button" class="action">➕ Ajouter une partie</button>
+            </details>
             <button id="create" class="action">🎙️ Générer le podcast</button>
             <button id="cancel-podcast" class="action" hidden>✖ Annuler</button>
             <div id="podcasts-info" class="note" role="status"></div>
@@ -651,16 +664,60 @@ audio.addEventListener('timeupdate', () => {
     if ($('subtitles').textContent !== text) $('subtitles').textContent = text;
 });
 
+// Plan du format long : gardé dans le navigateur, un rechargement ne doit pas le faire retaper
+const PLAN_FIELDS = [['question', 'Question de la partie', 300], ['keywords', 'Mots-clés de recherche (facultatif)', 200],
+                     ['goal', 'Ce que la partie explique (facultatif)', 400]];
+const MAX_PARTS = 8;
+const planParts = () => [...$('plan-parts').children].map(part =>
+    Object.fromEntries(PLAN_FIELDS.map(([name]) => [name, part.querySelector(`[name=${name}]`).value.trim()])));
+
+function savePlan() {
+    localStorage.setItem('plan', JSON.stringify(planParts()));
+    $('add-part').disabled = $('plan-parts').children.length >= MAX_PARTS;
+    const filled = planParts().filter(part => part.question).length;
+    $('plan').querySelector('summary').textContent =
+        filled ? `📝 Mon plan (${filled} partie${filled > 1 ? 's' : ''})` : '📝 Mon plan (facultatif)';
+}
+
+function addPart(values = {}) {
+    const part = document.createElement('li');
+    part.append(...PLAN_FIELDS.map(([name, label, max]) => {
+        const input = Object.assign(document.createElement('input'),
+            { type: 'text', name, placeholder: label, maxLength: max, value: values[name] ?? '' });
+        input.setAttribute('aria-label', label);
+        return input;
+    }));
+    const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '✖ Retirer' });
+    remove.addEventListener('click', () => {
+        part.remove();
+        if (!$('plan-parts').children.length) addPart();
+        savePlan();
+    });
+    part.append(remove);
+    $('plan-parts').append(part);
+}
+
+let savedPlan = [];
+try { savedPlan = JSON.parse(localStorage.getItem('plan')) || []; } catch { /* plan illisible : on repart de vide */ }
+(savedPlan.length ? savedPlan : [{}]).forEach(addPart);
+savePlan();
+$('add-part').addEventListener('click', () => { addPart(); savePlan(); });
+$('plan-parts').addEventListener('input', savePlan);
+
 async function ask(kind, again = false) {
     try {
-        const choice = kind === 'podcast' ? { theme: $('theme').value, subject: $('subject').value.trim(), long: $('long').checked } : { again };
+        const long = $('long').checked;
+        // Un plan replié reste pris en compte : le résumé du bloc indique alors qu'il est rempli
+        const plan = long ? planParts().filter(part => part.question) : [];
+        const choice = kind === 'podcast' ? { theme: $('theme').value, subject: $('subject').value.trim(), long, plan } : { again };
         const { result } = await api(`/api/request/${kind}`, 'POST', choice);
         if (kind === 'podcast' && result === 'queued') {
-            $('subject').value = '';
+            if (!plan.length) $('subject').value = '';   // avec un plan, gardé pour pouvoir relancer
             $('long').checked = false;   // le format long se redemande à chaque fois
         }
         const messages = { offline: 'PC éteint : impossible de générer pour le moment.',
-                           done_today: 'Le flash du jour existe déjà.' };
+                           done_today: 'Le flash du jour existe déjà.',
+                           need_subject: 'Avec un plan, indique un sujet précis.' };
         await poll();
         if (messages[result]) $(`${PANELS[kind]}-info`).textContent = messages[result];
     } catch (e) {

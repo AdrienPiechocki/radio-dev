@@ -74,8 +74,8 @@ class FakeGenerators:
     def themes(self):
         return ["Les Vikings", "Les déserts"]
 
-    def podcast(self, out_dir, subject="", theme="", long=False):
-        self.choice, self.long = (subject, theme), long
+    def podcast(self, out_dir, subject="", theme="", long=False, plan=()):
+        self.choice, self.long, self.plan = (subject, theme), long, plan
         return self._make(out_dir, "podcast")
 
 
@@ -195,7 +195,7 @@ class StationTest(unittest.TestCase):
         self.assertIsNotNone(self.station.status()["podcast"])
 
     def test_cancel_running_generation_is_not_an_error(self):
-        def interrupted(out_dir, subject="", theme="", long=False):
+        def interrupted(out_dir, subject="", theme="", long=False, plan=()):
             self.station.cancel("podcast")
             raise Cancelled()
         self.generators.podcast = interrupted
@@ -289,6 +289,19 @@ class StationTest(unittest.TestCase):
             client.post("/api/request/podcast", headers={"X-Radio": "1"}, json=body)
             self.work()
             self.assertIs(self.generators.long, expected)
+
+    def test_plan_reaches_the_long_podcast(self):
+        client = create_app(self.station).test_client()
+        ask = lambda body: client.post("/api/request/podcast", headers={"X-Radio": "1"}, json=body).get_json()["result"]
+        plan = [{"question": "# Un | deux\ntrois ?", "goal": "but"}, {"question": "  ", "goal": "ignorée"}, "x"]
+        self.assertEqual(ask({"long": True, "plan": plan}), "need_subject")
+        self.assertEqual(ask({"long": True, "plan": plan, "subject": "Wayland"}), "queued")
+        self.work()
+        self.assertEqual(self.generators.plan, [("Un deux trois ?", "", "but")])
+        # Sans la case, le plan ne compte pas
+        self.assertEqual(ask({"plan": plan}), "queued")
+        self.work()
+        self.assertEqual(self.generators.plan, [])
 
     def test_download_carries_the_subtitles(self):
         folder = self.config.data_dir

@@ -476,7 +476,7 @@ class Generators:
             return []
 
     def podcast(self, out_dir: Path, subject: str = "", theme: str = "",
-                long: bool = False) -> tuple[str, list[dict]]:
+                long: bool = False, plan: list[tuple[str, str, str]] = ()) -> tuple[str, list[dict]]:
         project = self.config.podcast_generator
         self._clear(project, "podcast")
         (project / "podcast_text.txt").unlink(missing_ok=True)
@@ -486,6 +486,12 @@ class Generators:
         choice = [subject] if subject else ["--theme", theme] if theme else []
         if long:
             choice = ["--format", "long", *choice]
+        if plan:
+            # Le fichier attendu par --plan : « question | mots-clés | explication » par ligne
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            plan_file = self.log_dir / "plan.txt"
+            plan_file.write_text("".join(" | ".join(part) + "\n" for part in plan), encoding="utf-8")
+            choice = ["--plan", str(plan_file.resolve()), *choice]
         self._run(project, ["--lang", self.config.lang, *choice], "podcast", long=long)
         lines = (project / "podcast_text.txt").read_text(encoding="utf-8").splitlines()
         title = lines[1].removeprefix("TOPIC: ").strip() if len(lines) > 1 else "Podcast"
@@ -505,6 +511,24 @@ SOURCE_ENTRY = re.compile(r"^Titre: (.*)\nSource: (https?://\S+)$", re.MULTILINE
 def clean_subject(subject: str) -> str:
     """Une seule ligne, courte, qui ne peut pas passer pour une option de ligne de commande."""
     return " ".join(str(subject).split()).lstrip("- ")[:150]
+
+
+MAX_PLAN_PARTS = 8
+
+
+def clean_plan(plan) -> list[tuple[str, str, str]]:
+    """(question, mots-clés, explication) des parties remplies, chaque champ sur une ligne et sans
+    les séparateurs du fichier de plan. Une partie sans question est ignorée."""
+    parts = []
+    for part in plan if isinstance(plan, list) else []:
+        if not isinstance(part, dict):
+            continue
+        question, keywords, goal = (" ".join(str(part.get(key, "")).replace("|", " ").split())[:limit]
+                                    for key, limit in (("question", 300), ("keywords", 200), ("goal", 400)))
+        question = question.lstrip("# ")   # « # » ouvrirait un commentaire
+        if question:
+            parts.append((question, keywords, goal))
+    return parts[:MAX_PLAN_PARTS]
 
 
 # ---------------------------
@@ -531,6 +555,7 @@ class Station:
         self.subject = ""                   # sujet précis du podcast en préparation
         self.theme = ""                     # ou thème choisi dans la liste
         self.long = False                   # au format long
+        self.plan = []                      # parties choisies pour le format long
         self.again = False                  # le flash en préparation refait celui du jour
         self.online = True                  # Ollama joignable
         self.state = self._load_state()
@@ -797,7 +822,7 @@ class Station:
 
     # --- génération : uniquement sur demande ---
     def request(self, kind: str, subject: str = "", theme: str = "", again: bool = False,
-                long: bool = False) -> str:
+                long: bool = False, plan: list | None = None) -> str:
         if kind not in KINDS:
             raise ValueError(f"Type inconnu : {kind}")
         with self.lock:
@@ -807,6 +832,9 @@ class Station:
                 return "done_today"
             if not self.online:
                 return "offline"
+            parts = clean_plan(plan) if kind == "podcast" and long else []
+            if parts and not clean_subject(subject):
+                return "need_subject"       # un plan porte sur un sujet précis
             self.errors.pop(kind, None)
             if kind == "news":
                 self.again = self._todays_flash() is not None
@@ -814,6 +842,7 @@ class Station:
                 self.subject = clean_subject(subject)
                 self.theme = theme if theme in self.generators.themes() else ""
                 self.long = long
+                self.plan = parts
             self.pending.add(kind)
             self.jobs.put((KINDS.index(kind), kind))
             log.info(f"Génération demandée : {kind}")
@@ -877,7 +906,7 @@ class Station:
             if kind == "news":
                 title, parts = self.generators.news(out_dir, self._selected_urls(), self.again)
             else:
-                title, parts = self.generators.podcast(out_dir, self.subject, self.theme, self.long)
+                title, parts = self.generators.podcast(out_dir, self.subject, self.theme, self.long, self.plan)
             with self.lock:
                 # Un seul flash et un seul podcast gardés : le nouveau efface le précédent
                 keep = []
