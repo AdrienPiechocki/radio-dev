@@ -26,6 +26,12 @@ class LyricsTest(unittest.TestCase):
         self.assertIsNone(match("City …for Escape", "Toby Fox", 140))
         self.assertIsNone(match("Day 1", "", 140))
 
+    def test_match_prefers_the_timing_most_versions_share(self):
+        def version(shift):
+            return {**HIT, "syncedLyrics": "\n".join(f"[00:{10 * i + shift:05.2f}] ligne {i}" for i in range(5))}
+        late, first, second = version(1.1), version(0.0), version(0.2)
+        self.assertIs(lyrics.best_match([late, first, second], "City for Escape", "Ted Poley", 140), first)
+
     def test_cache_and_local_file(self):
         with tempfile.TemporaryDirectory() as folder:
             track, cache = Path(folder, "a.mp3"), Path(folder, "cache", "a.json")
