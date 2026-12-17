@@ -52,6 +52,7 @@ input:not([type=range], [type=checkbox]), select {
 
 .option { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .option small { color: var(--text-dim); }
+.option input:not(:checked) ~ small { display: none; }   /* ne vaut que pour le format long */
 
 /* --- Lecteur --- */
 #now { text-align: center; }
