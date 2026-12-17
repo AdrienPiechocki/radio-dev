@@ -3,7 +3,6 @@ import json
 import logging
 import os
 import re
-import statistics
 import time
 import unicodedata
 import urllib.parse
@@ -14,7 +13,6 @@ log = logging.getLogger("radio")
 
 API = "https://lrclib.net/api/search"
 TOLERANCE = 3                   # secondes : au-delà, c'est un autre montage et les paroles seraient décalées
-AGREEMENT = 0.5                 # secondes : écart en deçà duquel deux versions ont le même calage
 RETRY_AFTER = 30 * 24 * 3600    # « pas de paroles » est redemandé au bout d'un mois
 STAMP = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
 
@@ -42,34 +40,14 @@ def words(text: str) -> list[str]:
     return re.findall(r"\w+", unicodedata.normalize("NFKC", text or "").casefold())
 
 
-def line_times(hit: dict) -> dict:
-    """Début de chaque ligne d'une version synchronisée, à sa première apparition."""
-    times = {}
-    for start, line in parse_lrc(hit.get("syncedLyrics") or "").get("synced", []):
-        if text := " ".join(words(line)):
-            times.setdefault(text, start)
-    return times
-
-
-def agree(a: dict, b: dict) -> bool:
-    """Les lignes communes à deux versions tombent-elles au même moment ?"""
-    gaps = [a[line] - b[line] for line in a.keys() & b.keys()]
-    return len(gaps) >= 5 and abs(statistics.median(gaps)) <= AGREEMENT
-
-
 def best_match(hits: list[dict], title: str, artist: str, duration: float) -> dict | None:
-    """La version au même titre, du même artiste et de même durée ; synchronisée de préférence, et au calage
-    partagé par le plus de versions : n'importe qui peut en déposer une mal calée."""
+    """La version au même titre, du même artiste et de même durée ; synchronisée de préférence."""
     good = [h for h in hits
             if (h.get("syncedLyrics") or h.get("plainLyrics"))
             and words(h.get("trackName")) == words(title)
             and (not artist or set(words(artist)) & set(words(h.get("artistName"))))
             and abs((h.get("duration") or 0) - duration) <= TOLERANCE]
-    times = [line_times(h) for h in good]
-    support = [sum(agree(a, b) for b in times) for a in times]
-    best = min(range(len(good)), default=None,
-               key=lambda i: (not good[i].get("syncedLyrics"), -support[i], abs(good[i]["duration"] - duration)))
-    return None if best is None else good[best]
+    return min(good, key=lambda h: (not h.get("syncedLyrics"), abs(h["duration"] - duration)), default=None)
 
 
 def search(title: str, artist: str) -> list[dict]:
