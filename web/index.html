@@ -98,6 +98,10 @@ h1 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: v
 #info { font-size: 0.8rem; color: var(--text-dim); margin-top: 10px; }
 #subtitles { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); line-height: 1.5; color: var(--secondary); min-height: 4.5em; }
 #subtitles:not(.shown) { display: none; }
+#lyrics { position: relative; max-height: 13em; overflow-y: auto; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); line-height: 1.5; }
+#lyrics p { white-space: pre-line; color: var(--text-dim); }
+#lyrics button { display: block; width: 100%; background: none; padding: 3px 0; color: var(--text-dim); }
+#lyrics button.current { color: var(--secondary); font-weight: 600; }
 
 /* --- Onglets --- */
 #tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--bg-dark); }
@@ -184,6 +188,7 @@ a.action { background: var(--button-bg); text-align: center; text-decoration: no
         <button id="music" hidden>🎵 Retour à la musique</button>
         <div id="info"></div>
         <div id="subtitles"></div>
+        <div id="lyrics" role="region" aria-label="Paroles" hidden></div>
     </section>
 
     <div class="card">
@@ -271,6 +276,7 @@ let status = null;
 let blocked = false;   // le navigateur a refusé la lecture automatique
 let resumeAt = 0;      // position dans la partie, pour reprendre après une coupure
 let scrub = null;      // ce qui jouait quand le curseur de lecture a été saisi
+let lyricsFor = null;  // morceau dont les paroles sont affichées ou demandées
 
 async function api(path, method = 'GET', body = null) {
     const headers = { 'X-Radio': '1' };
@@ -297,6 +303,7 @@ async function load(after = null) {
     replay = false;
     item = null;
     scrub = null;
+    loadLyrics(null);
     audio.pause();
     $('subtitles').classList.remove('shown');
     try {
@@ -370,6 +377,7 @@ async function playPart(offset = 0) {
     $('subtitles').textContent = '';
     $('subtitles').classList.toggle('shown', !!part.vtt);
     showMetadata();
+    loadLyrics(replay ? null : item.id);
     updateMediaSession();
     refreshButton();
     resumeAt = offset;
@@ -404,6 +412,47 @@ function showCover(url) {
 async function loadSubtitles(url) {
     const text = await (await fetch(url)).text();
     if (item && item.parts[partIndex].vtt === url) cues = parseVtt(text);
+}
+
+// Paroles du morceau : suivies ligne par ligne si elles sont synchronisées, sinon en texte simple
+async function loadLyrics(id) {
+    if (lyricsFor === id) return;
+    lyricsFor = id;
+    const box = $('lyrics');
+    box.hidden = true;
+    box.replaceChildren();
+    if (!id) return;
+    try {
+        const { synced, plain } = await api(`/api/lyrics/${id}`);
+        if (lyricsFor !== id) return;
+        // Ces textes viennent du web : jamais interprétés comme du HTML
+        if (synced) {
+            box.replaceChildren(...synced.map(([time, text]) => {
+                const line = Object.assign(document.createElement('button'), { textContent: text || '♪' });
+                line.dataset.time = time;
+                line.addEventListener('click', () => seek(time));
+                return line;
+            }));
+        } else if (plain) {
+            box.append(Object.assign(document.createElement('p'), { textContent: plain }));
+        }
+        box.hidden = !box.childElementCount;
+        box.scrollTop = 0;
+        if (!box.hidden) followLyrics(audio.currentTime);
+    } catch (e) {
+        console.error(e);
+        lyricsFor = null;   // nouvel essai à la prochaine lecture
+    }
+}
+
+// Met en avant la ligne chantée et la garde au milieu, sans faire défiler la page
+function followLyrics(time) {
+    const box = $('lyrics');
+    const lines = [...box.querySelectorAll('button')];
+    const current = lines.findLast(line => Number(line.dataset.time) <= time + 0.2);
+    if (current === box.querySelector('.current') || (!current && !box.querySelector('.current'))) return;
+    for (const line of lines) line.classList.toggle('current', line === current);
+    box.scrollTo({ top: current ? current.offsetTop - (box.clientHeight - current.offsetHeight) / 2 : 0, behavior: 'smooth' });
 }
 
 function parseTime(value) {
@@ -560,6 +609,7 @@ audio.addEventListener('timeupdate', () => {
     // la fin : on affiche la durée mesurée par le serveur, sans jamais aller au-delà
     const duration = item?.parts[partIndex].duration || audio.duration;
     showTime(Math.min(t, duration), duration);
+    if (!replay) followLyrics(t);
     const cue = cues.find(c => t >= c.start && t <= c.end);
     const text = cue ? cue.text : '';
     if ($('subtitles').textContent !== text) $('subtitles').textContent = text;

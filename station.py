@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 from mutagen import MutagenError
 from mutagen.id3 import ID3, SYLT, TIT2, TPE1, USLT, ID3NoHeaderError
 
+import lyrics
 from feeds import check_feed
 
 log = logging.getLogger("radio")
@@ -51,6 +52,7 @@ class Config:
     loudness: float = -16.0         # niveau cible des paroles, en LUFS (plus bas = plus faible)
     voix_url: str = ""              # vide : voix edge-tts ; sinon serveur de voix personnalisée (voir README)
     generation_timeout: int = 1800
+    online_lyrics: bool = True     # chercher les paroles des morceaux sur lrclib.net
     port: int = 8090
     allowed_hosts: tuple[str, ...] = ()
     listen: tuple[str, ...] = ("127.0.0.1",)
@@ -530,6 +532,15 @@ class Station:
                 "cover": f"/media/cover/{track_id}",
                 "parts": [{"label": "Musique", "duration": duration,
                            "audio": f"/media/music/{track_id}", "vtt": None}]}
+
+    def lyrics(self, track_id: str) -> dict | None:
+        """Paroles d'un morceau ({} s'il n'y en a pas), ou rien si le morceau n'existe pas."""
+        path = self.library.tracks.get(track_id)
+        if path is None or not path.is_file():
+            return None
+        tags = self.library.tags(track_id)
+        return lyrics.find(path, self.config.data_dir / "lyrics" / f"{track_id}.json", tags["title"], tags["artist"],
+                           self.library.duration(track_id), self.config.online_lyrics)
 
     def _next_item(self) -> dict | None:
         # Après un retour en arrière, on retrouve d'abord les morceaux qui suivaient

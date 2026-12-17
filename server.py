@@ -71,6 +71,13 @@ def create_app(station: Station) -> Flask:
             abort(404)
         return jsonify(item)
 
+    @app.get("/api/lyrics/<track_id>")
+    def lyrics(track_id):
+        found = station.lyrics(track_id)
+        if found is None:
+            abort(404)
+        return jsonify(found)
+
     @app.post("/api/flash")
     def flash():
         item = station.replay_flash()
