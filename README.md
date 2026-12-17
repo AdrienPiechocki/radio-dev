@@ -23,7 +23,7 @@ radio-web/
 - Les sources du flash se cochent sur la page, parmi les flux de `config.toml` et ceux que tu ajoutes (adresse publique d'un flux RSS ou Atom). Le choix est retenu par le serveur.
 - « ⬇ MP3 » télécharge le flash du jour (météo et actualités en un seul fichier) ou le dernier podcast. Les sous-titres y sont en paroles (étiquettes ID3), pour les lecteurs qui les affichent. « ⬇ MP4 » donne le même son sur une image fixe avec une piste de sous-titres, pour les lecteurs vidéo (mpv, Haruna, VLC).
 - Sous le podcast, « Sources » donne les liens des pages web qui ont servi à l'écrire. Le texte est généré par une IA et peut contenir des erreurs.
-- ⏮ et ⏭ passent au morceau précédent ou suivant, -15 et +15 se déplacent dedans, et l'onglet Musique lance le morceau de ton choix.
+- ⏮ et ⏭ passent au morceau précédent ou suivant, -15 et +15 se déplacent dedans (on peut aussi cliquer ou glisser sur la barre de progression), et l'onglet Musique lance le morceau de ton choix.
 - Seule la musique s'enchaîne : rien d'autre ne démarre sans que tu le demandes.
 - Pour le prochain podcast, tu peux choisir un thème dans la liste (l'IA trouve le sujet) ou taper un sujet précis, qui sert tel quel de titre. Sinon, le thème est tiré au hasard.
 - **Le podcast ne passe jamais tout seul :** un bouton le lance, puis on revient à la musique. Il reste réécoutable jusqu'au suivant.
