@@ -298,6 +298,10 @@ class StationTest(unittest.TestCase):
         self.assertEqual(ask({"long": True, "plan": plan, "subject": "Wayland"}), "queued")
         self.work()
         self.assertEqual(self.generators.plan, [("Un deux trois ?", "", "but")])
+        # Les mots-clés saisis avec des virgules partent séparés par des espaces
+        ask({"long": True, "subject": "Wayland", "plan": [{"question": "Q ?", "keywords": "Thomas d'Aquin, Trinité,, relations ,"}]})
+        self.work()
+        self.assertEqual(self.generators.plan, [("Q ?", "Thomas d'Aquin Trinité relations", "")])
         # Sans la case, le plan ne compte pas
         self.assertEqual(ask({"plan": plan}), "queued")
         self.work()

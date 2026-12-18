@@ -537,6 +537,8 @@ def clean_plan(plan) -> list[tuple[str, str, str]]:
             continue
         question, keywords, goal = (" ".join(str(part.get(key, "")).replace("|", " ").split())[:limit]
                                     for key, limit in (("question", 300), ("keywords", 200), ("goal", 400)))
+        # Saisis avec des virgules, ils partent en mots séparés par des espaces, comme la recherche les attend
+        keywords = " ".join(keywords.replace(",", " ").split())
         question = question.lstrip("# ")   # « # » ouvrirait un commentaire
         if question:
             parts.append((question, keywords, goal))

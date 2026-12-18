@@ -672,7 +672,7 @@ audio.addEventListener('timeupdate', () => {
 });
 
 // Plan du format long : gardé dans le navigateur, un rechargement ne doit pas le faire retaper
-const PLAN_FIELDS = [['question', 'Question de la partie', 300], ['keywords', 'Mots-clés de recherche (facultatif)', 200],
+const PLAN_FIELDS = [['question', 'Question de la partie', 300], ['keywords', 'Mots-clés de recherche, séparés par des virgules (facultatif)', 200],
                      ['goal', 'Ce que la partie explique (facultatif)', 400]];
 const MAX_PARTS = 8;
 const planParts = () => [...$('plan-parts').children].map(part =>
