@@ -54,7 +54,9 @@ input:not([type=range], [type=checkbox]), select {
 .option small { color: var(--text-dim); }
 .option input:not(:checked) ~ small { display: none; }   /* ne vaut que pour le format long */
 
-.option:has(input:not(:checked)) + #plan { display: none; }
+.option:has(#long:not(:checked)) ~ #plan, .option:has(#long:not(:checked)) ~ #subparts-option { display: none; }
+#subparts-option { margin: 8px 0; }
+#subparts { width: 4.5em; }
 #plan summary { cursor: pointer; }
 #plan-parts { padding-left: 22px; margin: 8px 0; }
 #plan-parts li { margin-bottom: 14px; }
@@ -272,7 +274,12 @@ body.generating { padding-bottom: 92px; }
                    aria-label="Sujet précis du prochain podcast" enterkeyhint="go">
             <label class="option">
                 <input id="long" type="checkbox">
-                Format long <small>environ 50 min d'écoute, plusieurs heures de génération</small>
+                Format long <small>plus de 30 min d'écoute, plusieurs heures de génération</small>
+            </label>
+            <label class="option" id="subparts-option">
+                Sous-parties par partie
+                <input id="subparts" type="number" min="1" max="10" value="4" inputmode="numeric"
+                       aria-label="Nombre de sous-parties par partie">
             </label>
             <details id="plan">
                 <summary>📝 Mon plan (facultatif)</summary>
@@ -709,7 +716,7 @@ async function ask(kind, again = false) {
         const long = $('long').checked;
         // Un plan replié reste pris en compte : le résumé du bloc indique alors qu'il est rempli
         const plan = long ? planParts().filter(part => part.question) : [];
-        const choice = kind === 'podcast' ? { theme: $('theme').value, subject: $('subject').value.trim(), long, plan } : { again };
+        const choice = kind === 'podcast' ? { theme: $('theme').value, subject: $('subject').value.trim(), long, plan, subparts: Number($('subparts').value) } : { again };
         const { result } = await api(`/api/request/${kind}`, 'POST', choice);
         if (kind === 'podcast' && result === 'queued') {
             if (!plan.length) $('subject').value = '';   // avec un plan, gardé pour pouvoir relancer

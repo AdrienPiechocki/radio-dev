@@ -37,6 +37,10 @@ ARTISTS = {"news": "News IA", "podcast": "Chronique IA"}
 COVER = Path(__file__).resolve().parent / "web" / "cover.png"
 
 
+# Sous-parties de chaque partie d'un podcast au format long
+DEFAULT_SUBPARTS, MAX_SUBPARTS = 4, 10
+
+
 # ---------------------------
 # Configuration
 # ---------------------------
@@ -476,7 +480,8 @@ class Generators:
             return []
 
     def podcast(self, out_dir: Path, subject: str = "", theme: str = "",
-                long: bool = False, plan: list[tuple[str, str, str]] = ()) -> tuple[str, list[dict]]:
+                long: bool = False, plan: list[tuple[str, str, str]] = (),
+                subparts: int = DEFAULT_SUBPARTS) -> tuple[str, list[dict]]:
         project = self.config.podcast_generator
         self._clear(project, "podcast")
         (project / "podcast_text.txt").unlink(missing_ok=True)
@@ -485,7 +490,7 @@ class Generators:
         # Un sujet précis sert tel quel de titre ; sinon le générateur en trouve un, dans le thème choisi ou au hasard
         choice = [subject] if subject else ["--theme", theme] if theme else []
         if long:
-            choice = ["--format", "long", *choice]
+            choice = ["--format", "long", "--subparts", str(subparts), *choice]
         if plan:
             # Le fichier attendu par --plan : « question | mots-clés | explication » par ligne
             self.log_dir.mkdir(parents=True, exist_ok=True)
@@ -514,6 +519,13 @@ def clean_subject(subject: str) -> str:
 
 
 MAX_PLAN_PARTS = 8
+
+
+def clean_subparts(value) -> int:
+    """Nombre de sous-parties demandé, ramené entre 1 et le maximum ; 4 si la valeur n'est pas un entier."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return DEFAULT_SUBPARTS
+    return min(max(value, 1), MAX_SUBPARTS)
 
 
 def clean_plan(plan) -> list[tuple[str, str, str]]:
@@ -556,6 +568,7 @@ class Station:
         self.theme = ""                     # ou thème choisi dans la liste
         self.long = False                   # au format long
         self.plan = []                      # parties choisies pour le format long
+        self.subparts = DEFAULT_SUBPARTS    # sous-parties par partie, au format long
         self.again = False                  # le flash en préparation refait celui du jour
         self.online = True                  # Ollama joignable
         self.state = self._load_state()
@@ -822,7 +835,7 @@ class Station:
 
     # --- génération : uniquement sur demande ---
     def request(self, kind: str, subject: str = "", theme: str = "", again: bool = False,
-                long: bool = False, plan: list | None = None) -> str:
+                long: bool = False, plan: list | None = None, subparts=DEFAULT_SUBPARTS) -> str:
         if kind not in KINDS:
             raise ValueError(f"Type inconnu : {kind}")
         with self.lock:
@@ -843,6 +856,7 @@ class Station:
                 self.theme = theme if theme in self.generators.themes() else ""
                 self.long = long
                 self.plan = parts
+                self.subparts = clean_subparts(subparts)
             self.pending.add(kind)
             self.jobs.put((KINDS.index(kind), kind))
             log.info(f"Génération demandée : {kind}")
@@ -906,7 +920,7 @@ class Station:
             if kind == "news":
                 title, parts = self.generators.news(out_dir, self._selected_urls(), self.again)
             else:
-                title, parts = self.generators.podcast(out_dir, self.subject, self.theme, self.long, self.plan)
+                title, parts = self.generators.podcast(out_dir, self.subject, self.theme, self.long, self.plan, self.subparts)
             with self.lock:
                 # Un seul flash et un seul podcast gardés : le nouveau efface le précédent
                 keep = []

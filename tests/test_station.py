@@ -74,8 +74,8 @@ class FakeGenerators:
     def themes(self):
         return ["Les Vikings", "Les déserts"]
 
-    def podcast(self, out_dir, subject="", theme="", long=False, plan=()):
-        self.choice, self.long, self.plan = (subject, theme), long, plan
+    def podcast(self, out_dir, subject="", theme="", long=False, plan=(), subparts=4):
+        self.choice, self.long, self.plan, self.subparts = (subject, theme), long, plan, subparts
         return self._make(out_dir, "podcast")
 
 
@@ -195,7 +195,7 @@ class StationTest(unittest.TestCase):
         self.assertIsNotNone(self.station.status()["podcast"])
 
     def test_cancel_running_generation_is_not_an_error(self):
-        def interrupted(out_dir, subject="", theme="", long=False, plan=()):
+        def interrupted(out_dir, subject="", theme="", long=False, plan=(), subparts=5):
             self.station.cancel("podcast")
             raise Cancelled()
         self.generators.podcast = interrupted
@@ -302,6 +302,13 @@ class StationTest(unittest.TestCase):
         self.assertEqual(ask({"plan": plan}), "queued")
         self.work()
         self.assertEqual(self.generators.plan, [])
+
+    def test_subparts_are_bounded(self):
+        client = create_app(self.station).test_client()
+        for sent, expected in ((3, 3), (0, 1), (99, 10), ("trois", 4), (True, 4), (None, 4), (2.5, 4)):
+            client.post("/api/request/podcast", headers={"X-Radio": "1"}, json={"long": True, "subparts": sent})
+            self.work()
+            self.assertEqual(self.generators.subparts, expected, sent)
 
     def test_download_carries_the_subtitles(self):
         folder = self.config.data_dir

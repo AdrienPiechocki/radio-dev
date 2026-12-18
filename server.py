@@ -147,7 +147,7 @@ def create_app(station: Station) -> Flask:
             body = body if isinstance(body, dict) else {}
             return jsonify(result=station.request(kind, body.get("subject", ""), body.get("theme", ""),
                                                   body.get("again") is True, body.get("long") is True,
-                                                  body.get("plan")))
+                                                  body.get("plan"), body.get("subparts")))
         except ValueError:
             abort(404)
 
