@@ -38,7 +38,7 @@ COVER = Path(__file__).resolve().parent / "web" / "cover.png"
 
 
 # Sous-parties de chaque partie d'un podcast au format long
-DEFAULT_SUBPARTS, MAX_SUBPARTS = 4, 10
+DEFAULT_SUBPARTS, MAX_SUBPARTS = 3, 10
 
 
 # ---------------------------
@@ -522,7 +522,7 @@ MAX_PLAN_PARTS = 8
 
 
 def clean_subparts(value) -> int:
-    """Nombre de sous-parties demandé, ramené entre 1 et le maximum ; 4 si la valeur n'est pas un entier."""
+    """Nombre de sous-parties demandé, ramené entre 1 et le maximum ; 3 si la valeur n'est pas un entier."""
     if isinstance(value, bool) or not isinstance(value, int):
         return DEFAULT_SUBPARTS
     return min(max(value, 1), MAX_SUBPARTS)

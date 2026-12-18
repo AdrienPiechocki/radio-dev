@@ -309,7 +309,7 @@ class StationTest(unittest.TestCase):
 
     def test_subparts_are_bounded(self):
         client = create_app(self.station).test_client()
-        for sent, expected in ((3, 3), (0, 1), (99, 10), ("trois", 4), (True, 4), (None, 4), (2.5, 4)):
+        for sent, expected in ((3, 3), (0, 1), (99, 10), ("trois", 3), (True, 3), (None, 3), (2.5, 3)):
             client.post("/api/request/podcast", headers={"X-Radio": "1"}, json={"long": True, "subparts": sent})
             self.work()
             self.assertEqual(self.generators.subparts, expected, sent)
