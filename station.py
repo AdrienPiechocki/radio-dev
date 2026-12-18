@@ -329,6 +329,15 @@ class Cancelled(Exception):
     """Génération annulée par l'utilisateur (ce n'est pas un échec)."""
 
 
+# Code de sortie de podcast-generator quand les moteurs de recherche refusent l'adresse du serveur
+SEARCH_SUSPENDED_CODE = 75
+ALERT_LIFETIME = 3600       # secondes pendant lesquelles un avertissement est proposé aux visiteurs
+
+
+class SearchSuspended(RuntimeError):
+    """Podcast annulé par le générateur : sans moteur de recherche, il serait écrit sans sources."""
+
+
 class Generators:
     """Lance radio-generator et podcast-generator et range leurs fichiers."""
 
@@ -417,6 +426,9 @@ class Generators:
                 raise RuntimeError(f"Génération trop longue, arrêtée (voir {log_file})")
         if self._cancelled.is_set():
             raise Cancelled()
+        if code == SEARCH_SUSPENDED_CODE:
+            raise SearchSuspended("Podcast annulé : les moteurs de recherche refusent l'adresse du serveur "
+                                  "pour le moment. Réessayez dans quelques heures.")
         if code != 0:
             raise RuntimeError(f"Échec de la génération (code {code}, voir {log_file})")
 
@@ -566,6 +578,7 @@ class Station:
         self.pending: set[str] = set()      # en file ou en cours
         self.running: str | None = None
         self.errors: dict[str, str] = {}
+        self.alert: dict | None = None      # dernier avertissement à afficher en fenêtre : {id, kind, message, time}
         self.subject = ""                   # sujet précis du podcast en préparation
         self.theme = ""                     # ou thème choisi dans la liste
         self.long = False                   # au format long
@@ -896,6 +909,8 @@ class Station:
                 "progress": self.generators.progress() if self.running else None,
                 "queued": sorted(self.pending - {self.running}),
                 "errors": dict(self.errors),
+                # Un avertissement ancien n'a plus de sens pour un visiteur qui arrive
+                "alert": self.alert if self.alert and self.clock() - self.alert["time"] < ALERT_LIFETIME else None,
                 "flash": self._todays_flash() is not None,
                 "podcast": {k: latest[k] for k in ("id", "title", "heard")} if latest else None,
                 "subject": (self.subject or self.theme) if preparing else "",
@@ -939,6 +954,14 @@ class Station:
             log.info(f"Prêt : {title}")
         except Cancelled:
             shutil.rmtree(out_dir, ignore_errors=True)
+        except SearchSuspended as e:
+            log.warning(f"Génération « {kind} » annulée : {e}")
+            shutil.rmtree(out_dir, ignore_errors=True)
+            with self.lock:
+                self.errors[kind] = str(e)
+                # Chaque visiteur du site voit la fenêtre une fois : l'identifiant (l'heure en millisecondes)
+                # change à chaque annulation, même après un redémarrage du service
+                self.alert = {"id": int(self.clock() * 1000), "kind": kind, "message": str(e), "time": self.clock()}
         except Exception as e:
             log.exception(f"Génération « {kind} » en échec")
             shutil.rmtree(out_dir, ignore_errors=True)

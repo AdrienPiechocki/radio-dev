@@ -14,7 +14,7 @@ from mutagen.id3 import ID3
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import feeds  # noqa: E402
 from server import create_app  # noqa: E402
-from station import Cancelled, Config, Station, read_vtt, seekable, tag_audio  # noqa: E402
+from station import Cancelled, Config, Generators, SearchSuspended, Station, read_vtt, seekable, tag_audio  # noqa: E402
 
 
 class FakeLibrary:
@@ -204,6 +204,52 @@ class StationTest(unittest.TestCase):
         self.assertTrue(self.generators.cancelled)
         status = self.station.status()
         self.assertEqual((status["errors"], status["running"], status["queued"]), ({}, None, []))
+
+    def suspended(self, out_dir, subject="", theme="", long=False, plan=(), subparts=5):
+        raise SearchSuspended("Podcast annulé : les moteurs de recherche refusent l'adresse.")
+
+    def test_suspended_search_cancels_the_podcast_and_raises_an_alert(self):
+        self.generators.podcast = self.suspended
+        self.station.request("podcast")
+        self.work()
+        status = self.station.status()
+        self.assertIn("moteurs de recherche", status["errors"]["podcast"])
+        self.assertEqual((status["alert"]["kind"], status["alert"]["message"]),
+                         ("podcast", status["errors"]["podcast"]))
+        self.assertEqual((status["running"], status["queued"]), (None, []))
+        self.assertEqual(list(self.station.segment_dir.iterdir()), [])
+
+    def test_a_new_suspension_has_a_new_alert_id_and_old_ones_expire(self):
+        self.generators.podcast = self.suspended
+        self.station.request("podcast")
+        self.work()
+        first = self.station.status()["alert"]["id"]
+        self.now += 60
+        self.station.request("podcast")
+        self.work()
+        self.assertNotEqual(self.station.status()["alert"]["id"], first)
+        self.now += 7200
+        self.assertIsNone(self.station.status()["alert"])
+
+    def test_other_failures_raise_no_alert(self):
+        self.generators.fail = True
+        self.station.request("podcast")
+        self.work()
+        status = self.station.status()
+        self.assertIn("podcast", status["errors"])
+        self.assertIsNone(status["alert"])
+
+    def test_generator_exit_code_75_means_search_suspended(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d = Path(folder)
+            generators = Generators(Config(music_dir=d, data_dir=d, radio_generator=d, podcast_generator=d, feeds={}))
+            (d / "run.sh").write_text("exit 75\n", encoding="utf-8")
+            with self.assertRaises(SearchSuspended):
+                generators._run(d, [], "podcast")
+            (d / "run.sh").write_text("exit 1\n", encoding="utf-8")
+            with self.assertRaises(RuntimeError) as failure:
+                generators._run(d, [], "podcast")
+            self.assertNotIsInstance(failure.exception, SearchSuspended)
 
     def test_failed_flash_does_not_use_the_daily_quota(self):
         self.generators.fail = True

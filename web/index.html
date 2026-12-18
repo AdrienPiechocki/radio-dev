@@ -177,6 +177,14 @@ body.generating { padding-bottom: 92px; }
 #report-links li { padding: 3px 0; }
 #report-links a { color: var(--secondary); }
 #report-links small { display: block; color: var(--text-dim); }
+
+dialog#alert { max-width: 420px; padding: 24px; border: 1px solid var(--accent); border-radius: 12px;
+    background: #1a1a20; color: inherit; font: inherit; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); }
+dialog#alert::backdrop { background: rgba(0, 0, 0, 0.6); }
+dialog#alert h2 { font-size: 1rem; margin-bottom: 10px; color: var(--accent); }
+dialog#alert p { line-height: 1.5; margin-bottom: 18px; }
+dialog#alert button { padding: 8px 20px; border-radius: 8px; border: 1px solid var(--accent); background: transparent;
+    color: var(--accent); font: inherit; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -303,6 +311,12 @@ body.generating { padding-bottom: 92px; }
         </div>
     </div>
 </div>
+
+<dialog id="alert" aria-labelledby="alert-title">
+    <h2 id="alert-title">⚠️ Génération annulée</h2>
+    <p id="alert-message"></p>
+    <button id="alert-ok" type="button">OK</button>
+</dialog>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -806,10 +820,22 @@ async function loadReport(id) {
     }
 }
 
+// Une annulation que l'utilisateur doit connaître (moteurs de recherche bloqués) : fenêtre, une fois par visiteur.
+// L'identifiant déjà vu est gardé dans l'onglet, pour que la fenêtre ne revienne pas à chaque rechargement
+function showAlert() {
+    const notice = status.alert;
+    if (!notice || sessionStorage.getItem("alertSeen") === String(notice.id) || $("alert").open) return;
+    $("alert-message").textContent = notice.message;
+    $('alert').showModal();
+    sessionStorage.setItem("alertSeen", String(notice.id));
+}
+$('alert-ok').addEventListener('click', () => $('alert').close());
+
 async function poll() {
     try {
         status = await api('/api/status');
         showGeneration();
+        showAlert();
         const busy = kind => status.running === kind || status.queued.includes(kind);
         const flash = $('flash');
         flash.textContent = status.flash ? '▶ Écouter le flash du jour' : '📰 Générer le flash du jour';
