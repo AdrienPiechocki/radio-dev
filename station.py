@@ -38,7 +38,7 @@ COVER = Path(__file__).resolve().parent / "web" / "cover.png"
 
 
 # Sous-parties de chaque partie d'un podcast au format long
-DEFAULT_SUBPARTS, MAX_SUBPARTS = 3, 10
+DEFAULT_SUBPARTS, MAX_SUBPARTS = 4, 10
 
 
 # ---------------------------
