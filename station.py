@@ -55,7 +55,6 @@ class Config:
     lang: str = "fr"
     ollama_host: str = ""           # vide : Ollama de cette machine
     loudness: float = -16.0         # niveau cible des paroles, en LUFS (plus bas = plus faible)
-    voix_url: str = ""              # vide : voix edge-tts ; sinon serveur de voix personnalisée (voir README)
     generation_timeout: int = 1800
     long_generation_timeout: int = 21600   # un podcast au format long prend plusieurs heures
     online_lyrics: bool = True     # chercher les paroles des morceaux sur lrclib.net
@@ -370,16 +369,12 @@ class Generators:
         return check_feed(url)
 
     def available(self) -> bool:
-        """Ollama (et la voix, si configurée) répondent-ils ? Leur machine peut être éteinte."""
+        """Ollama répond-il ? Sa machine peut être éteinte."""
         host = self.config.ollama_host or os.getenv("OLLAMA_HOST") or "127.0.0.1:11434"
         url = host if "://" in host else f"http://{host}"
-        checks = [f"{url.rstrip('/')}/api/version"]
-        if self.config.voix_url:  # la voix est sur une machine qui peut aussi être éteinte
-            checks.append(f"{self.config.voix_url.rstrip('/')}/version")
         try:
-            for check in checks:
-                with urllib.request.urlopen(check, timeout=3):
-                    pass
+            with urllib.request.urlopen(f"{url.rstrip('/')}/api/version", timeout=3):
+                pass
             return True
         except (OSError, ValueError):
             return False
@@ -406,8 +401,6 @@ class Generators:
         log_file = self.log_dir / f"{log_name}.log"
         if self.config.ollama_host:
             env = {"OLLAMA_HOST": self.config.ollama_host, **(env or {})}
-        if self.config.voix_url:
-            env = {"VOIX_URL": self.config.voix_url, **(env or {})}
         if self._cancelled.is_set():
             raise Cancelled()
         with open(log_file, "wb") as out:
@@ -509,7 +502,7 @@ class Generators:
             plan_file = self.log_dir / "plan.txt"
             plan_file.write_text("".join(" | ".join(part) + "\n" for part in plan), encoding="utf-8")
             choice = ["--plan", str(plan_file.resolve()), *choice]
-        self._run(project, ["--lang", self.config.lang, *choice], "podcast", long=long)
+        self._run(project, ["--lang", self.config.lang, "--debug", *choice], "podcast", long=long)
         lines = (project / "podcast_text.txt").read_text(encoding="utf-8").splitlines()
         title = lines[1].removeprefix("TOPIC: ").strip() if len(lines) > 1 else "Podcast"
         main = self._collect(project, "podcast", out_dir, "Podcast")
