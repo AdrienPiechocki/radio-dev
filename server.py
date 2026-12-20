@@ -124,6 +124,19 @@ def create_app(station: Station) -> Flask:
             abort(404)
         return jsonify(item)
 
+    @app.get("/api/pronunciations")
+    def pronunciations():
+        return jsonify(words=station.pronunciations())
+
+    # POST : la protection contre le CSRF ne vérifie l'en-tête que pour cette méthode
+    @app.post("/api/pronunciations")
+    def set_pronunciations():
+        body = request.get_json(silent=True)
+        try:
+            return jsonify(words=station.set_pronunciations(body.get("words") if isinstance(body, dict) else None))
+        except ValueError:
+            abort(400)
+
     @app.get("/api/podcast/sources")
     def podcast_sources():
         return jsonify(sources=station.podcast_sources())

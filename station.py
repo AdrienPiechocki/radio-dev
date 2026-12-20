@@ -31,8 +31,10 @@ log = logging.getLogger("radio")
 
 MUSIC_EXTENSIONS = {".mp3", ".ogg", ".opus", ".flac", ".m4a"}
 MAX_ADDED_FEEDS = 20
+MAX_LEXICON_WORDS = 500
+MAX_LEXICON_CHARS = 80
 HISTORY_TRACKS = 100   # morceaux que « précédent » peut remonter
-KINDS = ("news", "podcast")
+KINDS = ("news", "podcast", "respeak")   # « respeak » : refaire seulement l'audio du dernier podcast
 ARTISTS = {"news": "News IA", "podcast": "Chronique IA"}
 COVER = Path(__file__).resolve().parent / "web" / "cover.png"
 
@@ -324,6 +326,25 @@ class Library:
 # ---------------------------
 # Génération
 # ---------------------------
+def clean_lexicon(words) -> dict[str, str]:
+    """Le lexique de prononciation {mot: graphie à dire} : des textes courts, sans doublon de casse. ValueError sinon."""
+    if not isinstance(words, dict):
+        raise ValueError("lexique invalide")
+    cleaned: dict[str, str] = {}
+    for word, said in words.items():
+        if not isinstance(word, str) or not isinstance(said, str):
+            raise ValueError("lexique invalide")
+        word, said = word.strip(), said.strip()
+        if not word or not said:
+            continue
+        if len(word) > MAX_LEXICON_CHARS or len(said) > MAX_LEXICON_CHARS or re.search(r"[\x00-\x1f]", word + said):
+            raise ValueError("mot trop long ou illisible")
+        cleaned[word] = said
+    if len(cleaned) > MAX_LEXICON_WORDS:
+        raise ValueError("trop de mots")
+    return cleaned
+
+
 class Cancelled(Exception):
     """Génération annulée par l'utilisateur (ce n'est pas un échec)."""
 
@@ -367,6 +388,32 @@ class Generators:
 
     def check_feed(self, url: str) -> str:
         return check_feed(url)
+
+    # --- lexique de prononciation : celui enregistré ici remplace celui du fichier de langue du générateur ---
+    @property
+    def lexicon_file(self) -> Path:
+        return self.config.data_dir / "pronunciations.json"
+
+    def _lexicon_args(self) -> list[str]:
+        return ["--lexicon", str(self.lexicon_file.resolve())] if self.lexicon_file.is_file() else []
+
+    def pronunciations(self) -> dict[str, str]:
+        base = self.config.podcast_generator / "lang" / f"{self.config.lang}.json"
+        for path, key in ((self.lexicon_file, None), (base, "pronunciations")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                return clean_lexicon(data[key] if key else data)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return {}
+
+    def save_pronunciations(self, words) -> dict[str, str]:
+        cleaned = clean_lexicon(words)
+        self.lexicon_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.lexicon_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cleaned, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.lexicon_file)
+        return cleaned
 
     def available(self) -> bool:
         """Ollama répond-il ? Sa machine peut être éteinte."""
@@ -502,7 +549,7 @@ class Generators:
             plan_file = self.log_dir / "plan.txt"
             plan_file.write_text("".join(" | ".join(part) + "\n" for part in plan), encoding="utf-8")
             choice = ["--plan", str(plan_file.resolve()), *choice]
-        self._run(project, ["--lang", self.config.lang, "--debug", *choice], "podcast", long=long)
+        self._run(project, ["--lang", self.config.lang, "--debug", *self._lexicon_args(), *choice], "podcast", long=long)
         lines = (project / "podcast_text.txt").read_text(encoding="utf-8").splitlines()
         title = lines[1].removeprefix("TOPIC: ").strip() if len(lines) > 1 else "Podcast"
         main = self._collect(project, "podcast", out_dir, "Podcast")
@@ -511,6 +558,20 @@ class Generators:
         if sources.exists():
             shutil.move(sources, out_dir / "sources.txt")
 
+        return title, [main]
+
+    def respeak(self, out_dir: Path, text_file: Path) -> tuple[str, list[dict]]:
+        """Refait seulement l'audio et les sous-titres d'un podcast déjà écrit, avec le lexique actuel."""
+        project = self.config.podcast_generator
+        self._clear(project, "podcast")
+        self._run(project, ["--debug", *self._lexicon_args(), "--speak", str(text_file.resolve())], "respeak")
+        lines = text_file.read_text(encoding="utf-8").splitlines()
+        title = lines[1].removeprefix("TOPIC: ").strip() if len(lines) > 1 else "Podcast"
+        main = self._collect(project, "podcast", out_dir, "Podcast")
+        shutil.copy(text_file, out_dir / "podcast.txt")
+        sources = text_file.with_name("sources.txt")
+        if sources.is_file():
+            shutil.copy(sources, out_dir / "sources.txt")
         return title, [main]
 
 
@@ -726,6 +787,19 @@ class Station:
             podcast = self._latest_podcast()
             return self._segment_item(podcast) if podcast else None
 
+    def _podcast_text(self) -> Path | None:
+        """Le texte du dernier podcast, de quoi refaire son audio."""
+        podcast = self._latest_podcast()
+        path = self.segment_dir / podcast["id"] / "podcast.txt" if podcast else None
+        return path if path and path.is_file() else None
+
+    def pronunciations(self) -> dict[str, str]:
+        return self.generators.pronunciations()
+
+    def set_pronunciations(self, words) -> dict[str, str]:
+        """Enregistre le lexique ; ValueError s'il est invalide. Il sert aux prochains podcasts et à « refaire l'audio »."""
+        return self.generators.save_pronunciations(words)
+
     def podcast_sources(self) -> list[dict]:
         """Les pages web données au modèle pour le dernier podcast, chacune une fois."""
         with self.lock:
@@ -851,7 +925,13 @@ class Station:
                 return "queued"
             if kind == "news" and self._todays_flash() and not again:
                 return "done_today"
-            if not self.online:
+            if kind == "respeak":
+                # L'audio se refait sans Ollama ; un podcast en préparation remplacera de toute façon l'ancien
+                if "podcast" in self.pending:
+                    return "busy"
+                if self._podcast_text() is None:
+                    return "no_podcast"
+            elif not self.online:
                 return "offline"
             parts = clean_plan(plan) if kind == "podcast" and long else []
             if parts and not clean_subject(subject):
@@ -913,7 +993,7 @@ class Station:
         with self.lock:
             if kind not in self.pending:   # annulée pendant l'attente
                 return
-        if not self.refresh_online():
+        if kind != "respeak" and not self.refresh_online():
             # Ce n'est pas un échec : on pourra redemander quand la machine sera allumée
             with self.lock:
                 self.pending.discard(kind)
@@ -923,24 +1003,33 @@ class Station:
                 return
             self.running = kind
             self.generators.reset()
-        segment_id = f"{datetime.fromtimestamp(self.clock()):%Y%m%d-%H%M%S}-{kind}-{uuid.uuid4().hex[:6]}"
+        segment_id = f"{datetime.fromtimestamp(self.clock()):%Y%m%d-%H%M%S}-{'podcast' if kind == 'respeak' else kind}-{uuid.uuid4().hex[:6]}"
         out_dir = self.segment_dir / segment_id
         try:
             out_dir.mkdir(parents=True)
+            heard = False
             if kind == "news":
                 title, parts = self.generators.news(out_dir, self._selected_urls(), self.again)
+            elif kind == "respeak":
+                with self.lock:
+                    source, latest = self._podcast_text(), self._latest_podcast()
+                    heard = bool(latest and latest["heard"])
+                if source is None:
+                    raise RuntimeError("Aucun podcast dont refaire l'audio")
+                title, parts = self.generators.respeak(out_dir, source)
             else:
                 title, parts = self.generators.podcast(out_dir, self.subject, self.theme, self.long, self.plan, self.subparts)
             with self.lock:
                 # Un seul flash et un seul podcast gardés : le nouveau efface le précédent
+                stored = "podcast" if kind == "respeak" else kind   # l'audio refait remplace le podcast
                 keep = []
                 for old in self.state["segments"]:
-                    if old["kind"] == kind:
+                    if old["kind"] == stored:
                         shutil.rmtree(self.segment_dir / old["id"], ignore_errors=True)
                     else:
                         keep.append(old)
-                keep.append({"id": segment_id, "kind": kind, "title": title, "parts": parts,
-                             "created": self.clock(), "heard": False})
+                keep.append({"id": segment_id, "kind": stored, "title": title, "parts": parts,
+                             "created": self.clock(), "heard": heard})
                 self.state["segments"] = keep
                 self.errors.pop(kind, None)
                 self._save_state()

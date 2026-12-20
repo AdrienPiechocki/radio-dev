@@ -63,6 +63,14 @@ input:not([type=range], [type=checkbox]), select {
 #plan-parts input { margin-bottom: 6px; }
 #plan-parts button { font-size: 0.8rem; padding: 4px 10px; border-radius: 10px; }
 
+#lexicon { margin-top: 14px; }
+#lexicon summary { cursor: pointer; }
+#lexicon-rows { margin: 8px 0; }
+.word { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-bottom: 6px; align-items: center; }
+.word button { font-size: 0.8rem; padding: 4px 10px; border-radius: 10px; }
+#lexicon .row { margin-top: 10px; flex-wrap: wrap; }
+#lexicon .row .action { flex: 1; }
+
 /* --- Lecteur --- */
 #now { text-align: center; }
 header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
@@ -298,6 +306,20 @@ dialog#alert button { padding: 8px 20px; border-radius: 8px; border: 1px solid v
             <button id="create" class="action">🎙️ Générer le podcast</button>
             <button id="cancel-podcast" class="action" hidden>✖ Annuler</button>
             <div id="podcasts-info" class="note" role="status"></div>
+            <details id="lexicon">
+                <summary>🔤 Prononciation <span id="lexicon-count"></span></summary>
+                <p class="note">La voix lit les mots étrangers avec des sons français. À gauche le mot tel qu'il est écrit,
+                    à droite comment il doit se dire. Une étoile fait un préfixe : « cyber* » vaut pour cybersécurité,
+                    cyberattaques… Le lexique sert aux prochains podcasts ; « Refaire l'audio » l'applique au dernier,
+                    sans toucher à son texte.</p>
+                <div id="lexicon-rows"></div>
+                <button id="add-word" type="button" class="action">➕ Ajouter un mot</button>
+                <div class="row">
+                    <button id="save-lexicon" type="button" class="action">💾 Enregistrer</button>
+                    <button id="respeak" type="button" class="action primary">🔁 Refaire l'audio du podcast</button>
+                </div>
+                <p id="lexicon-info" class="note" role="status"></p>
+            </details>
         </section>
     </div>
     <audio id="audio"></audio>
@@ -321,7 +343,7 @@ dialog#alert button { padding: 8px 20px; border-radius: 8px; border: 1px solid v
 <script>
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const PANELS = { news: 'news', podcast: 'podcasts' };   // type de génération -> onglet
+const PANELS = { news: 'news', podcast: 'podcasts', respeak: 'podcasts' };   // type de génération -> onglet
 const BLOCKED = 'Lecture automatique bloquée par le navigateur : touche la page pour écouter.';
 
 let item = null;       // ce qui est chargé : un morceau, le flash ou le podcast
@@ -738,7 +760,9 @@ async function ask(kind, again = false) {
         }
         const messages = { offline: 'PC éteint : impossible de générer pour le moment.',
                            done_today: 'Le flash du jour existe déjà.',
-                           need_subject: 'Avec un plan, indique un sujet précis.' };
+                           need_subject: 'Avec un plan, indique un sujet précis.',
+                           no_podcast: 'Pas de podcast dont refaire l\'audio.',
+                           busy: 'Un podcast est en préparation : attends qu\'il soit prêt.' };
         await poll();
         if (messages[result]) $(`${PANELS[kind]}-info`).textContent = messages[result];
     } catch (e) {
@@ -757,7 +781,7 @@ async function cancel(kind) {
     }
 }
 $('cancel-news').addEventListener('click', () => cancel('news'));
-$('cancel-podcast').addEventListener('click', () => cancel('podcast'));
+$('cancel-podcast').addEventListener('click', () => cancel([status.running, ...status.queued].includes('respeak') ? 'respeak' : 'podcast'));
 
 // Où en est la génération demandée, à afficher dans son onglet
 function progress(kind) {
@@ -785,7 +809,7 @@ function showGeneration() {
         $('generation-fill').style.transition = '';
     }
     if (!running) return;
-    const names = { news: 'Flash info', podcast: 'Podcast' };
+    const names = { news: 'Flash info', podcast: 'Podcast', respeak: 'Audio du podcast' };
     const next = queued.length ? ` (puis ${queued.map(k => names[k].toLowerCase()).join(', ')})` : '';
     const percent = done?.percent ?? 0;
     $('generation-step').textContent = `${names[running]} · ${done?.step ?? 'Démarrage'}${next}`;
@@ -858,11 +882,13 @@ async function poll() {
         }
 
         $('cancel-news').hidden = !busy('news');
-        $('cancel-podcast').hidden = !busy('podcast');
+        $('cancel-podcast').hidden = !busy('podcast') && !busy('respeak');
+        $('respeak').disabled = !ready || busy('podcast') || busy('respeak');
+        $('respeak').classList.toggle('busy', busy('respeak'));
         $('news-info').textContent = progress('news');
-        $('podcasts-info').textContent = progress('podcast');
+        $('podcasts-info').textContent = progress('podcast') || progress('respeak');
         $('tab-news').classList.toggle('dot', busy('news'));
-        $('tab-podcasts').classList.toggle('dot', busy('podcast'));
+        $('tab-podcasts').classList.toggle('dot', busy('podcast') || busy('respeak'));
 
         $('sources-note').textContent = status.flash
             ? 'Ce choix servira au prochain flash : « Régénérer » refait celui du jour.'
@@ -923,6 +949,53 @@ async function loadThemes() {
     $('theme').append(...themes.map(t => new Option(t, t)));
 }
 loadThemes().catch(console.error);
+
+// Lexique de prononciation : comment la voix doit dire les mots qu'elle lit mal
+function addWord(word = '', said = '') {
+    const row = document.createElement('div');
+    row.className = 'word';
+    const field = (value, label, placeholder) => Object.assign(document.createElement('input'),
+        { type: 'text', value, maxLength: 80, placeholder, ariaLabel: label });
+    const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '✖', title: 'Retirer ce mot' });
+    remove.addEventListener('click', () => { row.remove(); showLexiconCount(); });
+    row.append(field(word, 'Mot écrit', 'Mot (GitHub, cyber*)'), field(said, 'Comment le dire', 'Se dit (guiteub)'), remove);
+    $('lexicon-rows').append(row);
+}
+
+const lexiconWords = () => Object.fromEntries([...$('lexicon-rows').children]
+    .map(row => [...row.querySelectorAll('input')].map(input => input.value.trim()))
+    .filter(([word, said]) => word && said));
+
+function showLexiconCount() {
+    const count = Object.keys(lexiconWords()).length;
+    $('lexicon-count').textContent = count ? `(${count})` : '';
+}
+
+async function loadLexicon() {
+    const { words } = await api('/api/pronunciations');
+    $('lexicon-rows').replaceChildren();
+    Object.entries(words).forEach(([word, said]) => addWord(word, said));
+    if (!Object.keys(words).length) addWord();
+    showLexiconCount();
+}
+
+async function saveLexicon() {
+    try {
+        const { words } = await api('/api/pronunciations', 'POST', { words: lexiconWords() });
+        $('lexicon-info').textContent = `Enregistré : ${Object.keys(words).length} mot(s).`;
+        return true;
+    } catch (e) {
+        console.error(e);
+        $('lexicon-info').textContent = 'Lexique refusé : mots trop longs ou trop nombreux.';
+        return false;
+    }
+}
+
+$('add-word').addEventListener('click', () => { addWord(); $('lexicon-rows').lastChild.querySelector('input').focus(); });
+$('lexicon-rows').addEventListener('input', showLexiconCount);
+$('save-lexicon').addEventListener('click', saveLexicon);
+$('respeak').addEventListener('click', async () => { if (await saveLexicon()) ask('respeak'); });
+loadLexicon().catch(console.error);
 
 // Change de morceau : 'previous', 'next' ou 'play/<identifiant>'
 async function jump(action) {

@@ -71,6 +71,20 @@ La musique se place dans `~/Musique` sur le Pi, par exemple depuis le PC :
 
 Puis, toujours sur le Pi, suivre les sections « Accès par Tailscale » et « Démarrage automatique ».
 
+## Prononciation des podcasts
+
+Les voix lisent les mots étrangers avec des sons français (« GitHub », « cyber »). Dans l'onglet Podcast, le bloc
+**🔤 Prononciation** liste le lexique : à gauche le mot écrit, à droite la graphie que la voix doit lire. Une étoile
+fait un préfixe (`cyber*` vaut pour cybersécurité, cyberattaques…). Les sous-titres gardent le mot d'origine.
+
+- **Enregistrer** garde le lexique dans `data/pronunciations.json` pour les prochains podcasts. Une fois ce fichier créé,
+  c'est lui qui sert, à la place de la clé `pronunciations` du fichier de langue de `podcast-generator` (qui n'était
+  que le point de départ) ; l'effacer revient à ce point de départ.
+- **Refaire l'audio du podcast** enregistre, puis refait seulement l'audio et les sous-titres du dernier podcast avec
+  le lexique : son texte ne change pas, ni ses sources, et il reste « écouté » s'il l'était. Cela prend quelques
+  secondes et ne demande pas Ollama (PC éteint possible).
+- Le fichier `podcast_prononciations.txt` de chaque épisode (dans `podcast-generator`) liste les mots à vérifier.
+
 ## Prérequis
 
 - Linux, Python 3.11+, `ffmpeg`

@@ -14,7 +14,8 @@ from mutagen.id3 import ID3
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import feeds  # noqa: E402
 from server import create_app  # noqa: E402
-from station import Cancelled, Config, Generators, SearchSuspended, Station, read_vtt, seekable, tag_audio  # noqa: E402
+from station import (Cancelled, Config, Generators, SearchSuspended, Station, clean_lexicon, read_vtt, seekable,  # noqa: E402
+                     tag_audio)
 
 
 class FakeLibrary:
@@ -76,6 +77,19 @@ class FakeGenerators:
 
     def podcast(self, out_dir, subject="", theme="", long=False, plan=(), subparts=4):
         self.choice, self.long, self.plan, self.subparts = (subject, theme), long, plan, subparts
+        return self._make(out_dir, "podcast")
+
+    lexicon = {"GitHub": "guiteub"}
+
+    def pronunciations(self):
+        return dict(self.lexicon)
+
+    def save_pronunciations(self, words):
+        self.lexicon = clean_lexicon(words)
+        return self.lexicon
+
+    def respeak(self, out_dir, text_file):
+        self.respoken = text_file
         return self._make(out_dir, "podcast")
 
 
@@ -405,6 +419,103 @@ class StationTest(unittest.TestCase):
             "Titre: Piège\nSource: javascript:alert(1)\n", encoding="utf-8")
         self.assertEqual(client.get("/api/podcast/sources").get_json()["sources"],
                          [{"title": "Une page", "url": "https://exemple.fr/a"}])
+
+    def _podcast_with_text(self):
+        self.station.request("podcast")
+        self.work()
+        folder = self.station.segment_dir / self.station._latest_podcast()["id"]
+        (folder / "podcast.txt").write_text("LANG: FR\nTOPIC: Un sujet\n\nLe texte.", encoding="utf-8")
+        return folder
+
+    def test_respeak_needs_a_podcast(self):
+        self.assertEqual(self.station.request("respeak"), "no_podcast")
+        self.station.request("podcast")
+        self.work()
+        self.assertEqual(self.station.request("respeak"), "no_podcast")    # sans le texte, rien à dire
+
+    def test_respeak_redoes_the_audio_only(self):
+        folder = self._podcast_with_text()
+        old = self.station._latest_podcast()
+        self.station.podcast_heard(old["id"])
+        self.station.online = False            # Ollama éteint : l'audio se refait quand même
+        self.assertEqual(self.station.request("respeak"), "queued")
+        self.assertEqual(self.station.request("respeak"), "queued")
+        self.assertEqual(self.station.jobs.qsize(), 1)
+        self.work()
+        new = self.station._latest_podcast()
+        self.assertNotEqual(new["id"], old["id"])              # un autre dossier : le navigateur recharge l'audio
+        self.assertEqual(new["kind"], "podcast")
+        self.assertEqual(new["title"], old["title"])
+        self.assertTrue(new["heard"])                          # déjà écouté, il le reste
+        self.assertEqual(self.generators.respoken, folder / "podcast.txt")
+        self.assertEqual(len(list(self.station.segment_dir.glob("*-podcast-*"))), 1)
+        self.assertFalse(folder.exists())
+
+    def test_respeak_waits_for_a_new_podcast(self):
+        self._podcast_with_text()
+        self.station.request("podcast")
+        self.assertEqual(self.station.request("respeak"), "busy")
+
+    def test_failed_respeak_keeps_the_podcast(self):
+        folder = self._podcast_with_text()
+        old = self.station._latest_podcast()["id"]
+        self.generators.fail = True
+        self.station.request("respeak")
+        self.work()
+        self.assertEqual(self.station._latest_podcast()["id"], old)
+        self.assertTrue((folder / "podcast.mp3").is_file())
+        self.assertIn("respeak", self.station.status()["errors"])
+
+    def test_pronunciations_api(self):
+        client = create_app(self.station).test_client()
+        self.assertEqual(client.get("/api/pronunciations").get_json(), {"words": {"GitHub": "guiteub"}})
+        headers = {"X-Radio": "1"}
+        saved = client.post("/api/pronunciations", json={"words": {" cyber* ": " sibère- ", "vide": ""}}, headers=headers)
+        self.assertEqual(saved.get_json(), {"words": {"cyber*": "sibère-"}})
+        self.assertEqual(client.get("/api/pronunciations").get_json(), {"words": {"cyber*": "sibère-"}})
+        self.assertEqual(client.post("/api/pronunciations", json={"words": ["x"]}, headers=headers).status_code, 400)
+        self.assertEqual(client.post("/api/pronunciations", json={"words": {"a": 1}}, headers=headers).status_code, 400)
+        self.assertEqual(client.post("/api/pronunciations", json={"words": {"a": "b" * 200}}, headers=headers).status_code, 400)
+        self.assertEqual(client.post("/api/pronunciations", json={"words": {}}).status_code, 403)   # sans l'en-tête
+        self.assertEqual(client.get("/api/pronunciations").get_json(), {"words": {"cyber*": "sibère-"}})
+
+    def test_respeak_runs_the_generator_on_the_saved_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d = Path(folder)
+            project, out, old = d / "project", d / "out", d / "old"
+            for path in (project, out, old):
+                path.mkdir()
+            (project / "run.sh").write_text('cd "$(dirname "$0")"; echo "$@" > args.txt; printf x > podcast.wav; printf "WEBVTT\\n" > podcast.vtt\n', encoding="utf-8")
+            (old / "podcast.txt").write_text("LANG: FR\nTOPIC: Un sujet\n\nLe texte.", encoding="utf-8")
+            (old / "sources.txt").write_text("Titre: Une page\nSource: https://exemple.fr/a", encoding="utf-8")
+            generators = Generators(Config(music_dir=d, data_dir=d / "data", radio_generator=d, podcast_generator=project,
+                                           feeds={}, lang="fr"))
+            generators.save_pronunciations({"GitHub": "guiteub"})
+            title, parts = generators.respeak(out, old / "podcast.txt")
+            args = (project / "args.txt").read_text(encoding="utf-8").split()
+            self.assertIn("--speak", args)
+            self.assertEqual(args[args.index("--speak") + 1], str(old / "podcast.txt"))
+            self.assertEqual(args[args.index("--lexicon") + 1], str((d / "data" / "pronunciations.json").resolve()))
+            self.assertNotIn("--lang", args)         # la langue vient du texte lui-même
+            self.assertEqual((title, parts[0]["vtt"]), ("Un sujet", "podcast.vtt"))
+            self.assertEqual((out / "podcast.txt").read_text(encoding="utf-8"), (old / "podcast.txt").read_text(encoding="utf-8"))
+            self.assertTrue((out / "sources.txt").is_file())
+            self.assertFalse((project / "podcast.wav").exists())     # rangé, pas laissé dans le projet
+
+    def test_the_saved_lexicon_replaces_the_language_file_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d = Path(folder)
+            (d / "lang").mkdir()
+            (d / "lang" / "fr.json").write_text('{"pronunciations": {"GitHub": "guiteub"}}', encoding="utf-8")
+            generators = Generators(Config(music_dir=d, data_dir=d / "data", radio_generator=d, podcast_generator=d,
+                                           feeds={}, lang="fr"))
+            self.assertEqual(generators.pronunciations(), {"GitHub": "guiteub"})
+            self.assertEqual(generators._lexicon_args(), [])
+            generators.save_pronunciations({"cyber*": "sibère-"})
+            self.assertEqual(generators.pronunciations(), {"cyber*": "sibère-"})
+            self.assertEqual(generators._lexicon_args(), ["--lexicon", str((d / "data" / "pronunciations.json").resolve())])
+            generators.save_pronunciations({})        # tout retirer est permis
+            self.assertEqual(generators.pronunciations(), {})
 
     def test_web_app_files(self):
         client = create_app(self.station).test_client()

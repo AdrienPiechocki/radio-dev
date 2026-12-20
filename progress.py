@@ -71,7 +71,8 @@ def _news(log: str) -> tuple:
 
 
 FIXED_STEPS = {"news-mix": (70, 74, 10, "Mixage"), "meteo": (74, 96, 55, "Bulletin météo"),
-               "weather-mix": (96, 99, 10, "Mixage"), "podcast-mix": (97, 99, 15, "Mixage")}
+               "weather-mix": (96, 99, 10, "Mixage"), "podcast-mix": (97, 99, 15, "Mixage"),
+               "respeak": (1, 96, 25, "Voix")}
 
 
 def step_of(stage: str, log: str) -> tuple:
